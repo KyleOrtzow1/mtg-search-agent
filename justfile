@@ -12,17 +12,17 @@ setup:
     cd frontend && pnpm install
     pre-commit install
 
-# Start the full stack via Docker Compose
+# Start the full stack with Docker Watch (auto-syncs source changes into containers)
 dev:
-    docker compose up
+    docker compose up --watch
 
-# Tail backend logs only
+# Start backend only with watch
 dev-backend:
-    docker compose up backend
+    docker compose up --watch backend
 
-# Tail frontend logs only
+# Start frontend only with watch
 dev-frontend:
-    docker compose up frontend
+    docker compose up --watch frontend
 
 # Run all linters (non-mutating)
 lint:
