@@ -19,7 +19,7 @@ SAVEPOINT pattern (to be added):
         await conn.rollback()              # wipes every commit inside the test
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterator
 
 import pytest
 from app.main import app
@@ -28,7 +28,7 @@ from testcontainers.postgres import PostgresContainer
 
 
 @pytest.fixture(scope="session")
-def postgres_container() -> PostgresContainer:
+def postgres_container() -> Iterator[PostgresContainer]:
     """Start a Postgres 16 container once for the whole test session."""
     with PostgresContainer("postgres:16") as container:
         yield container
