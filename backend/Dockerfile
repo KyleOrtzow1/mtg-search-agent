@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+
+# --- base ---
+FROM python:3.12-slim AS base
+COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
+WORKDIR /app
+# Put the virtualenv outside /app so it survives the dev volume mount
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+# --- dev ---
+FROM base AS dev
+COPY pyproject.toml ./
+# uv sync without --frozen so it works before uv.lock is committed
+RUN uv sync
+COPY . .
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+# --- prod ---
+FROM base AS prod
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev
+COPY . .
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
