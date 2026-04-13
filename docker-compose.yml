@@ -46,10 +46,11 @@ services:
       - "3000:3000"
     volumes:
       - ./frontend:/app
-      # Preserve node_modules installed during image build
-      - /app/node_modules
+      # Named volume so node_modules survives source bind-mount and persists across restarts
+      - frontend_node_modules:/app/node_modules
     depends_on:
       - backend
 
 volumes:
   pgdata:
+  frontend_node_modules:

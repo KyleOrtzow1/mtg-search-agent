@@ -9,7 +9,8 @@ ENV PATH="$PNPM_HOME:$PATH"
 
 # --- dev ---
 FROM base AS dev
-COPY package.json pnpm-lock.yaml* ./
+# Copy .npmrc first so node-linker=hoisted is active during install
+COPY package.json pnpm-lock.yaml* .npmrc* ./
 # Fall back to regular install if lockfile not yet committed
 RUN pnpm install --frozen-lockfile 2>/dev/null || pnpm install
 COPY . .
@@ -18,7 +19,7 @@ CMD ["pnpm", "dev"]
 
 # --- build ---
 FROM base AS build
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* .npmrc* ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build

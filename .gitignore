@@ -39,8 +39,7 @@ build/
 Thumbs.db
 Desktop.ini
 
-# Docker
-*.dockerignore
+# Docker — .dockerignore files are intentionally committed
 
 # Logs
 *.log
