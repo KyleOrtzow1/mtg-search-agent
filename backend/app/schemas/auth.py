@@ -19,3 +19,7 @@ class UserOut(BaseModel):
 class GoogleCallbackResponse(BaseModel):
     access_token: str
     user: UserOut
+
+
+class AccessTokenResponse(BaseModel):
+    access_token: str
