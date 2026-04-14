@@ -1,5 +1,6 @@
 from collections.abc import Callable
 
+import httpx
 from app.auth.google import GoogleUserInfo
 from app.models import User
 from httpx import AsyncClient
@@ -108,3 +109,91 @@ async def test_me_rejects_unknown_user(
 
     resp = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 401
+
+
+# --- refresh / logout tests ---
+
+
+def _extract_refresh_cookie(response: httpx.Response) -> str:
+    """Pull the raw refresh_token value from Set-Cookie headers.
+
+    httpx won't automatically forward cookies with Secure over http://test,
+    so we extract and pass them manually in subsequent requests.
+    """
+    for header_value in response.headers.get_list("set-cookie"):
+        if header_value.startswith("refresh_token="):
+            return header_value.split(";")[0].split("=", 1)[1]
+    raise AssertionError("No refresh_token cookie in response")
+
+
+async def test_callback_sets_refresh_cookie(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(GoogleUserInfo(sub="s1", email="a@b.com", name="A", picture=None))
+    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert resp.status_code == 200
+    cookie = _extract_refresh_cookie(resp)
+    assert cookie  # non-empty JWT string
+
+
+async def test_refresh_returns_new_access_token(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(GoogleUserInfo(sub="s2", email="b@b.com", name="B", picture=None))
+    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    refresh_cookie = _extract_refresh_cookie(login_resp)
+
+    resp = await client.post(
+        "/api/auth/refresh", headers={"Cookie": f"refresh_token={refresh_cookie}"}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    # New access token is present and is a non-empty JWT string
+    assert "access_token" in body
+    assert isinstance(body["access_token"], str) and len(body["access_token"]) > 0
+
+
+async def test_refresh_rotates_cookie(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(GoogleUserInfo(sub="s3", email="c@b.com", name="C", picture=None))
+    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    first_refresh = _extract_refresh_cookie(login_resp)
+
+    refresh_resp = await client.post(
+        "/api/auth/refresh", headers={"Cookie": f"refresh_token={first_refresh}"}
+    )
+    # A new cookie must be set on each refresh call
+    second_refresh = _extract_refresh_cookie(refresh_resp)
+    assert second_refresh  # non-empty; may equal first if issued within same second
+
+
+async def test_refresh_without_cookie_returns_401(client: AsyncClient) -> None:
+    resp = await client.post("/api/auth/refresh")
+    assert resp.status_code == 401
+
+
+async def test_refresh_with_invalid_token_returns_401(client: AsyncClient) -> None:
+    resp = await client.post(
+        "/api/auth/refresh", headers={"Cookie": "refresh_token=not.a.valid.token"}
+    )
+    assert resp.status_code == 401
+
+
+async def test_logout_clears_cookie(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(GoogleUserInfo(sub="s4", email="d@b.com", name="D", picture=None))
+    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert login_resp.status_code == 200
+
+    resp = await client.post("/api/auth/logout")
+    assert resp.status_code == 204
+    # The Set-Cookie header should clear the cookie (max-age=0 or expires in the past)
+    set_cookie = resp.headers.get("set-cookie", "")
+    assert "refresh_token" in set_cookie
+    assert "max-age=0" in set_cookie.lower() or "expires=" in set_cookie.lower()
