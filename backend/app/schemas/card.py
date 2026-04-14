@@ -1,0 +1,28 @@
+from pydantic import BaseModel
+
+
+class ImageUris(BaseModel):
+    small: str | None = None
+    normal: str | None = None
+    large: str | None = None
+    png: str | None = None
+    art_crop: str | None = None
+    border_crop: str | None = None
+
+
+class Card(BaseModel):
+    id: str
+    name: str
+    mana_cost: str
+    type_line: str
+    oracle_text: str
+    colors: list[str]
+    color_identity: list[str]
+    cmc: float
+    image_uris: ImageUris | None = None
+
+
+class CardResult(Card):
+    power_score: int
+    relevant: bool
+    reasoning: str
