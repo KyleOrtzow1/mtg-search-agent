@@ -2,6 +2,12 @@
 # https://just.systems
 
 set windows-shell := ["cmd.exe", "/c"]
+set dotenv-load
+
+# Host-side DATABASE_URL for recipes that talk to the local dev Postgres
+# (docker compose overrides this for in-container services via its `environment:` block).
+# Prefer an explicit DATABASE_URL from .env; otherwise synthesize from DB_USER/DB_PASSWORD.
+export DATABASE_URL := env_var_or_default("DATABASE_URL", "postgresql+asyncpg://" + env_var_or_default("DB_USER", "mtg_search") + ":" + env_var_or_default("DB_PASSWORD", "changeme") + "@localhost:5432/mtg_search")
 
 default:
     @just --list
