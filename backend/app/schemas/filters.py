@@ -1,10 +1,10 @@
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
 
-class Color(str, Enum):
+class Color(StrEnum):
     W = "W"
     U = "U"
     B = "B"
@@ -13,7 +13,7 @@ class Color(str, Enum):
     C = "C"
 
 
-class Format(str, Enum):
+class Format(StrEnum):
     commander = "commander"
     standard = "standard"
     modern = "modern"
@@ -23,7 +23,7 @@ class Format(str, Enum):
     pauper = "pauper"
 
 
-class CardType(str, Enum):
+class CardType(StrEnum):
     creature = "Creature"
     instant = "Instant"
     sorcery = "Sorcery"
