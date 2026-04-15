@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.db import dispose_engine, get_engine
 from app.scryfall.client import ScryfallClient
 from app.scryfall.tag_search import load_tags
+from app.ws.search import router as ws_router
 
 _TAGS_FILE = Path(__file__).parent.parent / "data" / "tags.json"
 
@@ -18,6 +19,7 @@ _TAGS_FILE = Path(__file__).parent.parent / "data" / "tags.json"
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     get_engine()
+    app.state.active_searches = {}
 
     async with httpx.AsyncClient(timeout=30.0) as http_client:
         app.state.scryfall = ScryfallClient(http_client)
@@ -40,6 +42,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(ws_router)
 
 
 @app.get("/healthz")

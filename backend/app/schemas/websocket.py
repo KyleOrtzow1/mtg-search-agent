@@ -73,6 +73,11 @@ class CancelledMessage(BaseModel):
     type: Literal["cancelled"] = "cancelled"
 
 
+class SearchInProgressMessage(BaseModel):
+    type: Literal["search_in_progress"] = "search_in_progress"
+    query: str
+
+
 ServerMessage = Annotated[
     SearchStartedMessage
     | LoopStartedMessage
@@ -84,7 +89,8 @@ ServerMessage = Annotated[
     | DecisionMessage
     | SearchCompleteMessage
     | ErrorMessage
-    | CancelledMessage,
+    | CancelledMessage
+    | SearchInProgressMessage,
     Field(discriminator="type"),
 ]
 
