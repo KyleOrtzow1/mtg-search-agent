@@ -19,12 +19,12 @@ class EvalStats(BaseModel):
     relevant_percentage: float
 
     # Score metrics (relevant cards only)
-    avg_score_relevant: float
-    avg_score_top_10_pct: float
+    avg_score_relevant: float | None
+    avg_score_top_10_pct: float | None
     score_distribution: dict[str, int]
 
     # Card characteristic metrics (relevant cards only)
-    avg_cmc_relevant: float
+    avg_cmc_relevant: float | None
     color_distribution: dict[str, int]
     type_breakdown: dict[str, int]
 

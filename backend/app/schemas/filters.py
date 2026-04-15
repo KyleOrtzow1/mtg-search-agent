@@ -1,4 +1,5 @@
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -40,3 +41,4 @@ class FilterState(BaseModel):
     format: Format | None = None
     max_cmc: int | None = None
     card_types: list[CardType] = []
+    color_filter_mode: Literal["identity", "color"] = "identity"

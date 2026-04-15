@@ -19,6 +19,9 @@ class Card(BaseModel):
     colors: list[str]
     color_identity: list[str]
     cmc: float
+    power: str | None = None
+    toughness: str | None = None
+    loyalty: str | None = None
     image_uris: ImageUris | None = None
 
 

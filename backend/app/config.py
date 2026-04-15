@@ -37,20 +37,20 @@ class Settings(BaseSettings):
         return v
 
     # LLM Models
-    query_generator_model: str = "gpt-5.4-mini"
+    query_generator_model: str = "gpt-5.4"
     evaluation_model: str = "gpt-5.4-nano"
 
     # Search Loop
     max_search_loops: int = 5
     evaluation_batch_size: int = 10
-    max_results_per_search: int = 500
+    max_results_per_search: int = 10000
 
     # Scryfall
     scryfall_rate_limit_ms: int = 100
-    scryfall_max_pages: int = 2
+    scryfall_max_pages: int = 10
 
     # Results
-    top_cards_to_display: int = 15
+    top_cards_to_display: int = 10
 
     # Tag Search
     tag_fuzzy_threshold: int = 60
