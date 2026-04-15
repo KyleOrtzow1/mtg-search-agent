@@ -7,10 +7,10 @@ export interface EvalStats {
 	cache_hit_count: number;
 	relevant_count: number;
 	relevant_percentage: number;
-	avg_score_relevant: number;
-	avg_score_top_10_pct: number;
+	avg_score_relevant: number | null;
+	avg_score_top_10_pct: number | null;
 	score_distribution: Record<string, number>;
-	avg_cmc_relevant: number;
+	avg_cmc_relevant: number | null;
 	color_distribution: Record<string, number>;
 	type_breakdown: Record<string, number>;
 }

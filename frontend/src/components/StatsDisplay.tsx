@@ -22,13 +22,13 @@ export default function StatsDisplay({ stats }: StatsDisplayProps) {
 			</dd>
 
 			<dt>Avg score (relevant)</dt>
-			<dd>{stats.avg_score_relevant.toFixed(2)}</dd>
+			<dd>{stats.avg_score_relevant?.toFixed(2) ?? '—'}</dd>
 
 			<dt>Avg score (top 10%)</dt>
-			<dd>{stats.avg_score_top_10_pct.toFixed(2)}</dd>
+			<dd>{stats.avg_score_top_10_pct?.toFixed(2) ?? '—'}</dd>
 
 			<dt>Avg CMC (relevant)</dt>
-			<dd>{stats.avg_cmc_relevant.toFixed(2)}</dd>
+			<dd>{stats.avg_cmc_relevant?.toFixed(2) ?? '—'}</dd>
 
 			<dt>Score distribution</dt>
 			<dd>
