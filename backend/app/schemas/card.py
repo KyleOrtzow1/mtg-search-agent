@@ -13,9 +13,9 @@ class ImageUris(BaseModel):
 class Card(BaseModel):
     id: str
     name: str
-    mana_cost: str
+    mana_cost: str = ""
     type_line: str
-    oracle_text: str
+    oracle_text: str = ""
     colors: list[str]
     color_identity: list[str]
     cmc: float
