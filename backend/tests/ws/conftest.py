@@ -166,3 +166,5 @@ async def ws_setup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.state.active_searches = {}
+        app.state.scryfall = MagicMock(spec=ScryfallClient)
+        app.state.tags = []

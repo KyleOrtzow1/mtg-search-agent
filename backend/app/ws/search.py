@@ -81,13 +81,12 @@ async def _listen_for_messages(
     websocket: WebSocket,
     cancel_event: asyncio.Event,
     *,
-    reject_start: bool,
     emit: "Emitter",
 ) -> None:
     """Read inbound messages until disconnect, cancel, or task completion.
 
     - cancel → set cancel_event and return
-    - start_search (when reject_start=True) → emit error, keep listening
+    - start_search → emit error, keep listening
     - malformed / unknown → ignore
     - WebSocketDisconnect → return without signalling cancel (orchestrator keeps running)
     """
@@ -102,35 +101,6 @@ async def _listen_for_messages(
                 continue
             if isinstance(msg, CancelMessage):
                 cancel_event.set()
-                return
-            if isinstance(msg, StartSearchMessage) and reject_start:
-                await emit(ErrorMessage(message="search already in progress", recoverable=False))
-    except asyncio.CancelledError:
-        raise
-
-
-async def _handle_reconnect_loop(
-    websocket: WebSocket,
-    entry: ActiveSearchEntry,
-    emit: "Emitter",
-) -> None:
-    """Handle messages from a reconnected client while the original search runs.
-
-    cancel → set entry.cancel_event and return
-    start_search → reject with error
-    disconnect → return (original orch_task keeps running)
-    """
-    try:
-        while True:
-            try:
-                raw = await websocket.receive_text()
-            except WebSocketDisconnect:
-                return
-            msg = _parse_client_message(raw)
-            if msg is None:
-                continue
-            if isinstance(msg, CancelMessage):
-                entry.cancel_event.set()
                 return
             if isinstance(msg, StartSearchMessage):
                 await emit(ErrorMessage(message="search already in progress", recoverable=False))
@@ -169,11 +139,16 @@ async def search_ws(
     # ------------------------------------------------------------------
     # Branch A: reconnect while a search is already live for this user
     # ------------------------------------------------------------------
+    # Single-process, single-worker assumption: the async gap between _authenticate (which
+    # yields to the event loop for the DB lookup) and this registry.get() is non-zero but
+    # negligible. Two simultaneous connections for the same user could both pass this check
+    # before either writes back, orphaning an orchestrator task. A multi-worker deployment
+    # would need a distributed lock here.
     existing = registry.get(user.id)
     if existing is not None:
         await emit(SearchInProgressMessage(query=existing.query))
-        await _handle_reconnect_loop(websocket, existing, emit)
-        with suppress(Exception):
+        await _listen_for_messages(websocket, existing.cancel_event, emit=emit)
+        with suppress(WebSocketDisconnect, RuntimeError):
             await websocket.close()
         return
 
@@ -188,7 +163,7 @@ async def search_ws(
     msg = _parse_client_message(raw)
     if not isinstance(msg, StartSearchMessage):
         await emit(ErrorMessage(message="expected start_search", recoverable=False))
-        with suppress(Exception):
+        with suppress(WebSocketDisconnect, RuntimeError):
             await websocket.close()
         return
 
@@ -213,9 +188,7 @@ async def search_ws(
         query=msg.query,
     )
 
-    listen_task = asyncio.create_task(
-        _listen_for_messages(websocket, cancel_event, reject_start=True, emit=emit)
-    )
+    listen_task = asyncio.create_task(_listen_for_messages(websocket, cancel_event, emit=emit))
     try:
         await orch_task  # always drain to completion (even after disconnect)
     except Exception:
@@ -225,5 +198,5 @@ async def search_ws(
         with suppress(asyncio.CancelledError):
             await listen_task
         registry.pop(user.id, None)
-        with suppress(Exception):
+        with suppress(WebSocketDisconnect, RuntimeError):
             await websocket.close()
