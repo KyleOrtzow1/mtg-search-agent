@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import DateTime, String
@@ -7,10 +7,7 @@ from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from app.models._utils import _utcnow
 
 
 class User(Base):

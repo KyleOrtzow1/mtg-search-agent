@@ -31,14 +31,14 @@ def upgrade() -> None:
             "total_cards_evaluated", sa.Integer(), server_default=sa.text("0"), nullable=False
         ),
         sa.Column("top_cards", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column("status", sa.String(20), server_default="in_progress", nullable=False),
+        sa.Column("status", sa.String(20), server_default=sa.text("'in_progress'"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint(
             "status IN ('in_progress', 'completed', 'cancelled', 'error')",
             name="ck_search_sessions_status",
         ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"]),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_search_sessions_user_id", "search_sessions", ["user_id"])
@@ -53,7 +53,7 @@ def upgrade() -> None:
         sa.Column("card_types", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"]),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_user_preferences_user_id", "user_preferences", ["user_id"], unique=True)
