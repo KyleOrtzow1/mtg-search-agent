@@ -1,8 +1,6 @@
 """Tests for ScryfallClient — rate limiting and pagination."""
 
-import time
-from collections.abc import AsyncGenerator
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -45,15 +43,8 @@ def _search_response(
     return result
 
 
-@pytest.fixture
-async def mock_http() -> AsyncGenerator[httpx.AsyncClient, None]:
-    """Provide a mock httpx.AsyncClient for injection into ScryfallClient."""
-    client = MagicMock(spec=httpx.AsyncClient)
-    yield client
-
-
 async def test_rate_limiter_enforces_minimum_gap() -> None:
-    """Two consecutive calls should be separated by at least SCRYFALL_RATE_LIMIT_MS."""
+    """Rate limiter must sleep for the remaining gap on back-to-back requests."""
     settings = _make_settings(scryfall_rate_limit_ms=150)
 
     response = MagicMock(spec=httpx.Response)
@@ -63,14 +54,22 @@ async def test_rate_limiter_enforces_minimum_gap() -> None:
     http_client = MagicMock(spec=httpx.AsyncClient)
     http_client.get = AsyncMock(return_value=response)
 
-    client = ScryfallClient(http_client)
+    sleep_mock = AsyncMock()
+    # Call 1: elapsed = (1000.0 - 0.0) * 1000 = huge → no sleep; _last_request_at = 1000.0
+    # Call 2: elapsed = (1000.05 - 1000.0) * 1000 = 50 ms < 150 ms → sleep(0.1)
+    mono_values = iter([1000.0, 1000.0, 1000.05, 1000.05])
 
-    t0 = time.monotonic()
-    await client.search("t:creature", settings)
-    await client.search("t:instant", settings)
-    elapsed_ms = (time.monotonic() - t0) * 1000
+    with (
+        patch("app.scryfall.client.asyncio.sleep", sleep_mock),
+        patch("app.scryfall.client.time.monotonic", side_effect=mono_values),
+    ):
+        client = ScryfallClient(http_client)
+        await client.search("t:creature", settings)
+        await client.search("t:instant", settings)
 
-    assert elapsed_ms >= 150, f"Expected >= 150 ms gap, got {elapsed_ms:.0f} ms"
+    sleep_mock.assert_called_once()
+    sleep_seconds = sleep_mock.call_args[0][0]
+    assert abs(sleep_seconds - 0.1) < 0.001  # (150 - 50) / 1000 = 0.1 s
 
 
 async def test_pagination_stops_at_max_pages() -> None:

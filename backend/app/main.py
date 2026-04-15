@@ -19,15 +19,13 @@ _TAGS_FILE = Path(__file__).parent.parent / "data" / "tags.json"
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     get_engine()
 
-    http_client = httpx.AsyncClient(timeout=30.0)
-    app.state.scryfall = ScryfallClient(http_client)
-    app.state.tags = await load_tags(http_client, _TAGS_FILE)
-
-    try:
-        yield
-    finally:
-        await http_client.aclose()
-        await dispose_engine()
+    async with httpx.AsyncClient(timeout=30.0) as http_client:
+        app.state.scryfall = ScryfallClient(http_client)
+        app.state.tags = await load_tags(http_client, _TAGS_FILE)
+        try:
+            yield
+        finally:
+            await dispose_engine()
 
 
 app = FastAPI(title="MTG Search Agent", lifespan=lifespan)
