@@ -1,21 +1,31 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
+from app.scryfall.client import ScryfallClient
+from app.scryfall.tag_search import load_tags
+
+_TAGS_FILE = Path(__file__).parent.parent / "data" / "tags.json"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     get_engine()
-    try:
-        yield
-    finally:
-        await dispose_engine()
+
+    async with httpx.AsyncClient(timeout=30.0) as http_client:
+        app.state.scryfall = ScryfallClient(http_client)
+        app.state.tags = await load_tags(http_client, _TAGS_FILE)
+        try:
+            yield
+        finally:
+            await dispose_engine()
 
 
 app = FastAPI(title="MTG Search Agent", lifespan=lifespan)
