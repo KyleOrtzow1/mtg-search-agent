@@ -29,7 +29,7 @@ class SearchSession(Base):
     filters: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     loops_completed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_cards_evaluated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    top_cards: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    top_cards: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_progress")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False

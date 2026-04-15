@@ -100,5 +100,8 @@ def _parse_card(raw: dict) -> Card:
         colors=raw.get("colors", []),
         color_identity=raw.get("color_identity", []),
         cmc=raw.get("cmc", 0.0),
+        power=raw.get("power"),
+        toughness=raw.get("toughness"),
+        loyalty=raw.get("loyalty"),
         image_uris=raw.get("image_uris"),
     )
