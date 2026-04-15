@@ -11,6 +11,13 @@ export interface SearchWebSocket {
 export function createSearchWebSocket(token: string): SearchWebSocket {
 	const ws = new WebSocket(`${WS_URL}/ws/search?token=${encodeURIComponent(token)}`);
 	let messageCallback: ((msg: ServerMessage) => void) | null = null;
+	const queue: string[] = [];
+
+	ws.onopen = () => {
+		for (const msg of queue.splice(0)) {
+			ws.send(msg);
+		}
+	};
 
 	ws.onmessage = (event: MessageEvent) => {
 		if (!messageCallback) return;
@@ -24,8 +31,11 @@ export function createSearchWebSocket(token: string): SearchWebSocket {
 
 	return {
 		send(msg: ClientMessage) {
+			const json = JSON.stringify(msg);
 			if (ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify(msg));
+				ws.send(json);
+			} else if (ws.readyState === WebSocket.CONNECTING) {
+				queue.push(json);
 			}
 		},
 		onMessage(cb: (msg: ServerMessage) => void) {
