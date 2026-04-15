@@ -19,7 +19,7 @@ from pathlib import Path
 # Force UTF-8 output so block/box characters render correctly on Windows,
 # including when stdout is redirected to a file.
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
