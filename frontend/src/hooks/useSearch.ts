@@ -74,6 +74,13 @@ export function useSearch(token: string | null) {
 						}));
 						ws.close();
 						break;
+					case 'search_in_progress':
+						setState((prev) => ({
+							...prev,
+							status: 'searching',
+							currentQuery: msg.query,
+						}));
+						break;
 					case 'cancelled':
 						setState((prev) => ({ ...prev, status: 'cancelled' }));
 						ws.close();
@@ -87,7 +94,8 @@ export function useSearch(token: string | null) {
 				}
 			});
 
-			// Send start after a tick so onMessage is registered
+			// Send start after a tick so the WebSocket has a chance to transition
+			// to OPEN — avoids queue-drain edge cases in certain environments.
 			setTimeout(() => {
 				ws.send({ type: 'start_search', query, filters });
 			}, 0);
