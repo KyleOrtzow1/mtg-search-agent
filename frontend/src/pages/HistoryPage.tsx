@@ -1,37 +1,88 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import CardGrid from '../components/CardGrid';
-import type { SearchSession } from '../types/search';
+import type { CardResult } from '../types/card';
+import type { PaginatedResponse, SearchResultItem, SearchSessionSummary } from '../types/search';
 
-interface SessionSummary {
-	id: string;
-	query_text: string;
-	status: string;
-	created_at: string;
-	loops_completed: number;
+const CARDS_PAGE_SIZE = 50;
+
+function toCardResult(item: SearchResultItem): CardResult {
+	return {
+		id: item.card_id,
+		name: item.name,
+		mana_cost: item.mana_cost,
+		type_line: item.type_line,
+		oracle_text: item.oracle_text,
+		colors: item.colors,
+		color_identity: item.color_identity,
+		cmc: item.cmc,
+		image_uris: item.image_uris ?? undefined,
+		power_score: item.power_score,
+		relevant: item.relevant,
+		reasoning: item.reasoning,
+	};
 }
 
 export default function HistoryPage() {
-	const [sessions, setSessions] = useState<SessionSummary[]>([]);
-	const [selected, setSelected] = useState<SearchSession | null>(null);
-	const [loading, setLoading] = useState(true);
+	const [sessions, setSessions] = useState<SearchSessionSummary[]>([]);
+	const [historyTotal, setHistoryTotal] = useState(0);
+	const [historyOffset, setHistoryOffset] = useState(0);
+	const [selected, setSelected] = useState<SearchSessionSummary | null>(null);
+	const [cards, setCards] = useState<SearchResultItem[]>([]);
+	const [cardsTotal, setCardsTotal] = useState(0);
+	const [cardsOffset, setCardsOffset] = useState(0);
+	const [loadingHistory, setLoadingHistory] = useState(true);
+	const [loadingCards, setLoadingCards] = useState(false);
 
 	useEffect(() => {
+		setLoadingHistory(true);
 		apiClient
-			.get<SessionSummary[]>('/api/search/history')
-			.then((data) => setSessions(data))
+			.get<PaginatedResponse<SearchSessionSummary>>(
+				`/api/search/history?limit=20&offset=${historyOffset}`
+			)
+			.then((data) => {
+				setSessions(data.items);
+				setHistoryTotal(data.total);
+			})
 			.catch(() => setSessions([]))
-			.finally(() => setLoading(false));
-	}, []);
+			.finally(() => setLoadingHistory(false));
+	}, [historyOffset]);
 
-	function handleSelect(id: string) {
+	function handleSelect(summary: SearchSessionSummary) {
+		setSelected(summary);
+		setCards([]);
+		setCardsOffset(0);
+		setLoadingCards(true);
 		apiClient
-			.get<SearchSession>(`/api/search/${id}`)
-			.then((session) => setSelected(session))
-			.catch(() => setSelected(null));
+			.get<PaginatedResponse<SearchResultItem>>(
+				`/api/search/${summary.id}/cards?sort=power_score&order=desc&limit=${CARDS_PAGE_SIZE}&offset=0`
+			)
+			.then((data) => {
+				setCards(data.items);
+				setCardsTotal(data.total);
+			})
+			.catch(() => setCards([]))
+			.finally(() => setLoadingCards(false));
 	}
 
-	if (loading) return <p>Loading history...</p>;
+	function loadMoreCards() {
+		if (!selected) return;
+		const nextOffset = cardsOffset + CARDS_PAGE_SIZE;
+		setLoadingCards(true);
+		apiClient
+			.get<PaginatedResponse<SearchResultItem>>(
+				`/api/search/${selected.id}/cards?sort=power_score&order=desc&limit=${CARDS_PAGE_SIZE}&offset=${nextOffset}`
+			)
+			.then((data) => {
+				setCards((prev) => [...prev, ...data.items]);
+				setCardsTotal(data.total);
+				setCardsOffset(nextOffset);
+			})
+			.catch(() => {})
+			.finally(() => setLoadingCards(false));
+	}
+
+	if (loadingHistory) return <p>Loading history...</p>;
 
 	return (
 		<div>
@@ -40,17 +91,47 @@ export default function HistoryPage() {
 			<ul>
 				{sessions.map((s) => (
 					<li key={s.id}>
-						<button type="button" onClick={() => handleSelect(s.id)}>
+						<button type="button" onClick={() => handleSelect(s)}>
 							{s.query_text} — {s.status} — {new Date(s.created_at).toLocaleString()} (
-							{s.loops_completed} loops)
+							{s.loops_completed} loops, {s.total_cards_evaluated} cards evaluated)
 						</button>
 					</li>
 				))}
 			</ul>
+
+			{historyTotal > sessions.length + historyOffset && (
+				<button
+					type="button"
+					onClick={() => setHistoryOffset((prev) => prev + 20)}
+					disabled={loadingHistory}
+				>
+					Load more sessions
+				</button>
+			)}
+
 			{selected && (
 				<div>
 					<h3>{selected.query_text}</h3>
-					<CardGrid cards={selected.top_cards} />
+					<p>
+						Status: {selected.status} | Loops: {selected.loops_completed} | Cards evaluated:{' '}
+						{selected.total_cards_evaluated}
+					</p>
+
+					{loadingCards && <p>Loading cards...</p>}
+
+					{cards.length > 0 && (
+						<>
+							<p>
+								Showing {cards.length} of {cardsTotal} cards
+							</p>
+							<CardGrid cards={cards.map(toCardResult)} />
+							{cards.length < cardsTotal && (
+								<button type="button" onClick={loadMoreCards} disabled={loadingCards}>
+									Load more cards
+								</button>
+							)}
+						</>
+					)}
 				</div>
 			)}
 		</div>

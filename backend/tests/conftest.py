@@ -19,13 +19,17 @@ os.environ.setdefault("JWT_SECRET", "test-jwt-secret-thirty-two-bytes!!")
 
 from collections.abc import AsyncGenerator, Callable, Iterator
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
 from app.auth.google import GoogleUserInfo, _reset_jwks_cache
+from app.auth.jwt import create_access_token
+from app.config import get_settings
 from app.db import Base
 from app.dependencies import get_db, get_google_user_info_dep
 from app.main import app
+from app.models.user import User
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, create_async_engine
 from testcontainers.postgres import PostgresContainer
@@ -93,6 +97,23 @@ async def client(
             yield ac
     finally:
         app.dependency_overrides.pop(get_db, None)
+
+
+@pytest_asyncio.fixture
+async def authenticated_user(db_session: AsyncSession) -> tuple[User, str]:
+    """Insert a User row and return (user, access_token)."""
+    user = User(
+        google_sub=f"sub-{uuid4()}",
+        email=f"test-{uuid4()}@example.com",
+        name="Test User",
+    )
+    db_session.add(user)
+    await db_session.flush()
+    await db_session.refresh(user)
+
+    settings = get_settings()
+    token = create_access_token(user.id, settings)
+    return user, token
 
 
 @pytest.fixture

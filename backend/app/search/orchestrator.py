@@ -8,6 +8,7 @@ from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.models.search_result import SearchResult
 from app.models.search_session import SearchSession as SearchSessionModel
 from app.schemas.card import Card, CardResult
 from app.schemas.filters import FilterState
@@ -103,6 +104,32 @@ class SearchOrchestrator:
             session_row.total_cards_evaluated = self._total_evaluated
             session_row.top_cards = [c.model_dump() for c in top_cards]
             session_row.completed_at = datetime.now(UTC)
+
+            if self._cache:
+                self._db.add_all(
+                    [
+                        SearchResult(
+                            session_id=session_row.id,
+                            card_id=cr.id,
+                            name=cr.name,
+                            mana_cost=cr.mana_cost,
+                            type_line=cr.type_line,
+                            oracle_text=cr.oracle_text,
+                            colors=cr.colors,
+                            color_identity=cr.color_identity,
+                            cmc=cr.cmc,
+                            power=cr.power,
+                            toughness=cr.toughness,
+                            loyalty=cr.loyalty,
+                            image_uris=cr.image_uris.model_dump() if cr.image_uris else None,
+                            power_score=cr.power_score,
+                            relevant=cr.relevant,
+                            reasoning=cr.reasoning,
+                        )
+                        for cr in self._cache.values()
+                    ]
+                )
+
             await self._db.commit()
 
             if status == "cancelled":

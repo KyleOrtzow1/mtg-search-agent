@@ -1,32 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
-import type { CardType, Color, FilterState, Format } from '../types/filters';
-
-interface PreferencesResponse {
-	default_colors: Color[] | null;
-	default_format: Format | null;
-	default_max_cmc: number | null;
-}
-
-const DEFAULT_FILTERS: FilterState = {
-	colors: [],
-	format: null,
-	maxCmc: null,
-	cardTypes: [],
-};
+import type { CardType, Color, ColorFilterMode, FilterState, Format } from '../types/filters';
+import { DEFAULT_FILTER_STATE } from '../types/filters';
 
 export function useFilters() {
-	const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+	const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
 
 	useEffect(() => {
 		apiClient
-			.get<PreferencesResponse>('/api/preferences')
+			.get<FilterState>('/api/preferences')
 			.then((prefs) => {
 				setFilters({
-					colors: prefs.default_colors ?? [],
-					format: prefs.default_format ?? null,
-					maxCmc: prefs.default_max_cmc ?? null,
-					cardTypes: [],
+					colors: prefs.colors ?? [],
+					format: prefs.format ?? null,
+					maxCmc: prefs.maxCmc ?? null,
+					cardTypes: prefs.cardTypes ?? [],
+					colorFilterMode: prefs.colorFilterMode ?? 'identity',
 				});
 			})
 			.catch(() => {
@@ -58,21 +47,28 @@ export function useFilters() {
 		}));
 	}, []);
 
+	const setColorFilterMode = useCallback((colorFilterMode: ColorFilterMode) => {
+		setFilters((prev) => ({ ...prev, colorFilterMode }));
+	}, []);
+
 	const savePreferences = useCallback(() => {
-		apiClient
-			.put('/api/preferences', {
-				default_colors: filters.colors,
-				default_format: filters.format,
-				default_max_cmc: filters.maxCmc,
-			})
-			.catch(() => {
-				// silently fail — preferences save is best-effort
-			});
+		apiClient.put('/api/preferences', filters).catch(() => {
+			// silently fail — preferences save is best-effort
+		});
 	}, [filters]);
 
 	const updateFilters = useCallback((updated: FilterState) => {
 		setFilters(updated);
 	}, []);
 
-	return { filters, updateFilters, setColor, setFormat, setMaxCmc, setCardTypes, savePreferences };
+	return {
+		filters,
+		updateFilters,
+		setColor,
+		setFormat,
+		setMaxCmc,
+		setCardTypes,
+		setColorFilterMode,
+		savePreferences,
+	};
 }

@@ -26,3 +26,40 @@ export interface SearchSession {
 	created_at: string;
 	completed_at: string | null;
 }
+
+export interface SearchSessionSummary {
+	id: string;
+	query_text: string;
+	filters: FilterState;
+	status: 'completed' | 'cancelled' | 'error';
+	created_at: string;
+	completed_at: string | null;
+	loops_completed: number;
+	total_cards_evaluated: number;
+	top_card_previews: CardResult[];
+}
+
+export interface SearchResultItem {
+	card_id: string;
+	name: string;
+	mana_cost: string;
+	type_line: string;
+	oracle_text: string;
+	colors: string[];
+	color_identity: string[];
+	cmc: number;
+	power: string | null;
+	toughness: string | null;
+	loyalty: string | null;
+	image_uris?: { normal: string; small: string } | null;
+	power_score: number;
+	relevant: boolean;
+	reasoning: string;
+}
+
+export interface PaginatedResponse<T> {
+	items: T[];
+	total: number;
+	limit: number;
+	offset: number;
+}

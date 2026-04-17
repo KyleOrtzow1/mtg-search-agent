@@ -124,7 +124,11 @@ async def search_ws(
 ) -> None:
     await websocket.accept()
 
-    user = await _authenticate(websocket, db, settings)
+    try:
+        user = await _authenticate(websocket, db, settings)
+    except Exception:
+        logger.exception("WS unexpected error during authentication")
+        return
     if user is None:
         return
 
@@ -162,6 +166,8 @@ async def search_ws(
 
     msg = _parse_client_message(raw)
     if not isinstance(msg, StartSearchMessage):
+        msg_type = getattr(msg, "type", None)
+        logger.warning("WS unexpected first message type=%s for user=%s", msg_type, user.id)
         await emit(ErrorMessage(message="expected start_search", recoverable=False))
         with suppress(WebSocketDisconnect, RuntimeError):
             await websocket.close()
