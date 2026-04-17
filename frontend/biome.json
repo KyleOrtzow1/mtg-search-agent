@@ -21,6 +21,6 @@
     }
   },
   "files": {
-    "ignore": ["node_modules", "dist", "build"]
+    "ignore": ["node_modules", "dist", "build", "src/types/generated.ts"]
   }
 }

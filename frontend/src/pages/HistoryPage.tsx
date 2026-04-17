@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import CardGrid from '../components/CardGrid';
-import type { CardResult } from '../types/card';
-import type { PaginatedResponse, SearchResultItem, SearchSessionSummary } from '../types/search';
+import type { CardResult, SearchResultItem, SearchSessionSummary } from '../types/generated';
+import type { PaginatedResponse } from '../types/utils';
 
 const CARDS_PAGE_SIZE = 50;
 

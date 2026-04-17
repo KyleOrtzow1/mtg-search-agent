@@ -17,6 +17,7 @@ setup:
     cd backend && uv sync
     cd frontend && pnpm install
     pre-commit install
+    just gen-types
 
 # Start the full stack with Docker Watch (auto-syncs source changes into containers)
 dev:
@@ -61,3 +62,8 @@ migrate:
 # Usage: just migration "create users table"
 migration message:
     cd backend && uv run alembic revision --autogenerate -m "{{message}}"
+
+# Generate frontend/src/types/generated.ts from Pydantic schemas, then verify tsc is clean
+gen-types:
+    cd backend && uv run python ../scripts/gen_types.py
+    cd frontend && pnpm tsc --noEmit

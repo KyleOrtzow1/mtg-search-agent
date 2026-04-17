@@ -1,4 +1,4 @@
-import type { CardResult } from '../types/card';
+import type { CardResult } from '../types/generated';
 import CardTile from './CardTile';
 
 interface CardGridProps {

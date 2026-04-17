@@ -1,4 +1,4 @@
-import type { CardType, Color, FilterState, Format } from '../types/filters';
+import type { CardType, Color, FilterState, Format } from '../types/generated';
 
 const COLORS: Color[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 const FORMATS: Format[] = [
@@ -27,16 +27,18 @@ interface FilterPanelProps {
 
 export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 	function toggleColor(color: Color) {
-		const colors = filters.colors.includes(color)
-			? filters.colors.filter((c) => c !== color)
-			: [...filters.colors, color];
+		const current = filters.colors ?? [];
+		const colors = current.includes(color)
+			? current.filter((c) => c !== color)
+			: [...current, color];
 		onChange({ ...filters, colors });
 	}
 
 	function toggleCardType(cardType: CardType) {
-		const cardTypes = filters.cardTypes.includes(cardType)
-			? filters.cardTypes.filter((t) => t !== cardType)
-			: [...filters.cardTypes, cardType];
+		const current = filters.cardTypes ?? [];
+		const cardTypes = current.includes(cardType)
+			? current.filter((t) => t !== cardType)
+			: [...current, cardType];
 		onChange({ ...filters, cardTypes });
 	}
 
@@ -48,7 +50,7 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 					<label key={color}>
 						<input
 							type="checkbox"
-							checked={filters.colors.includes(color)}
+							checked={(filters.colors ?? []).includes(color)}
 							onChange={() => toggleColor(color)}
 						/>
 						{color}
@@ -92,7 +94,7 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 					<label key={cardType}>
 						<input
 							type="checkbox"
-							checked={filters.cardTypes.includes(cardType)}
+							checked={(filters.cardTypes ?? []).includes(cardType)}
 							onChange={() => toggleCardType(cardType)}
 						/>
 						{cardType}
