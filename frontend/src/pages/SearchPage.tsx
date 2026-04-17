@@ -5,7 +5,7 @@ import SearchBar from '../components/SearchBar';
 import SearchProgress from '../components/SearchProgress';
 import { useFilters } from '../hooks/useFilters';
 import { useSearch } from '../hooks/useSearch';
-import type { FilterState } from '../types/filters';
+import type { FilterState } from '../types/generated';
 
 export default function SearchPage() {
 	const { token } = useAuth();

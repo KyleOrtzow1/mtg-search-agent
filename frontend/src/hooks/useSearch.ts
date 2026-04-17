@@ -1,9 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { createSearchWebSocket } from '../api/websocket';
 import type { SearchWebSocket } from '../api/websocket';
-import type { CardResult } from '../types/card';
-import type { FilterState } from '../types/filters';
-import type { EvalStats } from '../types/search';
+import type { CardResult, EvalStats, FilterState } from '../types/generated';
 
 export type SearchStatus = 'idle' | 'connecting' | 'searching' | 'complete' | 'cancelled' | 'error';
 

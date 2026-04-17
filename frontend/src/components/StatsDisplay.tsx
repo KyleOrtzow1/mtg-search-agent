@@ -1,4 +1,4 @@
-import type { EvalStats } from '../types/search';
+import type { EvalStats } from '../types/generated';
 
 interface StatsDisplayProps {
 	stats: EvalStats;

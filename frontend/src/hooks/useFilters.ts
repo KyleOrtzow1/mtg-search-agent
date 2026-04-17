@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
-import type { CardType, Color, ColorFilterMode, FilterState, Format } from '../types/filters';
-import { DEFAULT_FILTER_STATE } from '../types/filters';
+import type { CardType, Color, FilterState, Format } from '../types/generated';
+import type { ColorFilterMode } from '../types/utils';
+
+const DEFAULT_FILTER_STATE: FilterState = {
+	colors: [],
+	format: null,
+	maxCmc: null,
+	cardTypes: [],
+	colorFilterMode: 'identity',
+};
 
 export function useFilters() {
 	const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
@@ -24,10 +32,13 @@ export function useFilters() {
 	}, []);
 
 	const setColor = useCallback((color: Color, checked: boolean) => {
-		setFilters((prev) => ({
-			...prev,
-			colors: checked ? [...prev.colors, color] : prev.colors.filter((c) => c !== color),
-		}));
+		setFilters((prev) => {
+			const current = prev.colors ?? [];
+			return {
+				...prev,
+				colors: checked ? [...current, color] : current.filter((c) => c !== color),
+			};
+		});
 	}, []);
 
 	const setFormat = useCallback((format: Format | null) => {
@@ -39,12 +50,13 @@ export function useFilters() {
 	}, []);
 
 	const setCardTypes = useCallback((cardType: CardType, checked: boolean) => {
-		setFilters((prev) => ({
-			...prev,
-			cardTypes: checked
-				? [...prev.cardTypes, cardType]
-				: prev.cardTypes.filter((t) => t !== cardType),
-		}));
+		setFilters((prev) => {
+			const current = prev.cardTypes ?? [];
+			return {
+				...prev,
+				cardTypes: checked ? [...current, cardType] : current.filter((t) => t !== cardType),
+			};
+		});
 	}, []);
 
 	const setColorFilterMode = useCallback((colorFilterMode: ColorFilterMode) => {
