@@ -19,6 +19,8 @@ export function createSearchWebSocket(token: string): SearchWebSocket {
 		}
 	};
 
+	ws.onerror = (_event) => {};
+
 	ws.onmessage = (event: MessageEvent) => {
 		if (!messageCallback) return;
 		try {

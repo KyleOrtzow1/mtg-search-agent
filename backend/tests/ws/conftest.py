@@ -23,16 +23,12 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
 
 import httpx
 import pytest
 import pytest_asyncio
-from app.auth.jwt import create_access_token
-from app.config import get_settings
 from app.dependencies import get_db
 from app.main import app
-from app.models import User
 from app.schemas.websocket import (
     CancelledMessage,
     SearchCompleteMessage,
@@ -119,23 +115,6 @@ class FakeOrchestrator:
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
-
-
-@pytest_asyncio.fixture
-async def authenticated_user(db_session: AsyncSession) -> tuple[User, str]:
-    """Insert a User row and return (user, access_token)."""
-    user = User(
-        google_sub=f"sub-{uuid4()}",
-        email=f"test-{uuid4()}@example.com",
-        name="Test User",
-    )
-    db_session.add(user)
-    await db_session.flush()
-    await db_session.refresh(user)
-
-    settings = get_settings()
-    token = create_access_token(user.id, settings)
-    return user, token
 
 
 @pytest.fixture

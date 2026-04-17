@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import LoginPage from './auth/LoginPage';
 import HistoryPage from './pages/HistoryPage';
@@ -15,7 +15,7 @@ function Nav() {
 	if (!user) return null;
 	return (
 		<nav>
-			<a href="/">Search</a> | <a href="/history">History</a> |{' '}
+			<Link to="/">Search</Link> | <Link to="/history">History</Link> |{' '}
 			<button type="button" onClick={logout}>
 				Logout
 			</button>

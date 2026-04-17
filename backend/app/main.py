@@ -6,6 +6,8 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.history import router as history_router
+from app.api.preferences import router as preferences_router
 from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
@@ -43,6 +45,8 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(ws_router)
+app.include_router(history_router)
+app.include_router(preferences_router)
 
 
 @app.get("/healthz")

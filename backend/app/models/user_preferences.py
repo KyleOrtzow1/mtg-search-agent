@@ -24,6 +24,7 @@ class UserPreferences(Base):
     format: Mapped[str | None] = mapped_column(String(64), nullable=True)
     max_cmc: Mapped[int | None] = mapped_column(Integer, nullable=True)
     card_types: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    color_filter_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="identity")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False
     )
