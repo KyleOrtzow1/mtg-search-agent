@@ -127,4 +127,4 @@ jobs:
         working-directory: backend
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
-      - run: uv run --directory backend python scripts/gen_types.py --check
+      - run: uv run --directory backend python ../scripts/gen_types.py --check
