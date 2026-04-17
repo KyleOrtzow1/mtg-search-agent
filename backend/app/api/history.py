@@ -112,7 +112,11 @@ async def list_session_cards(
     total = await db.scalar(count_q) or 0
 
     rows_q = (
-        select(SearchResult).where(*base_filter).order_by(order_col).limit(limit).offset(offset)
+        select(SearchResult)
+        .where(*base_filter)
+        .order_by(order_col, SearchResult.id)
+        .limit(limit)
+        .offset(offset)
     )
     rows = (await db.scalars(rows_q)).all()
 

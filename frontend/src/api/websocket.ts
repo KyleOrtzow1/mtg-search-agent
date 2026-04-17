@@ -14,15 +14,12 @@ export function createSearchWebSocket(token: string): SearchWebSocket {
 	const queue: string[] = [];
 
 	ws.onopen = () => {
-		console.debug('[ws] onopen fired, queue length:', queue.length);
 		for (const msg of queue.splice(0)) {
 			ws.send(msg);
 		}
 	};
 
-	ws.onerror = (event) => {
-		console.debug('[ws] onerror fired', event);
-	};
+	ws.onerror = (_event) => {};
 
 	ws.onmessage = (event: MessageEvent) => {
 		if (!messageCallback) return;
@@ -37,7 +34,6 @@ export function createSearchWebSocket(token: string): SearchWebSocket {
 	return {
 		send(msg: ClientMessage) {
 			const json = JSON.stringify(msg);
-			console.debug('[ws] send called, readyState:', ws.readyState, 'type:', msg.type);
 			if (ws.readyState === WebSocket.OPEN) {
 				ws.send(json);
 			} else if (ws.readyState === WebSocket.CONNECTING) {

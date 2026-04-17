@@ -41,7 +41,7 @@ export default function HistoryPage() {
 				`/api/search/history?limit=20&offset=${historyOffset}`
 			)
 			.then((data) => {
-				setSessions(data.items);
+				setSessions((prev) => (historyOffset === 0 ? data.items : [...prev, ...data.items]));
 				setHistoryTotal(data.total);
 			})
 			.catch(() => setSessions([]))
