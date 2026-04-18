@@ -63,6 +63,10 @@ migrate:
 migration message:
     cd backend && uv run alembic revision --autogenerate -m "{{message}}"
 
+# Stop and remove containers and locally built images for this project
+clean:
+    docker compose down --rmi local
+
 # Generate frontend/src/types/generated.ts from Pydantic schemas, then verify tsc is clean
 gen-types:
     cd backend && uv run python ../scripts/gen_types.py
