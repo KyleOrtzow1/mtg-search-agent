@@ -71,6 +71,7 @@ export interface Card {
   toughness?: string | null;
   loyalty?: string | null;
   image_uris?: ImageUris | null;
+  card_faces?: CardFace[];
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
@@ -83,6 +84,16 @@ export interface ImageUris {
   png?: string | null;
   art_crop?: string | null;
   border_crop?: string | null;
+}
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "CardFace".
+ */
+export interface CardFace {
+  name: string;
+  mana_cost?: string;
+  type_line?: string;
+  oracle_text?: string;
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
@@ -101,6 +112,7 @@ export interface CardResult {
   toughness?: string | null;
   loyalty?: string | null;
   image_uris?: ImageUris | null;
+  card_faces?: CardFace[];
   power_score: number;
   relevant: boolean;
   reasoning: string;

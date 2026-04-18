@@ -5,7 +5,7 @@ import time
 import httpx
 
 from app.config import Settings
-from app.schemas.card import Card
+from app.schemas.card import Card, CardFace
 from app.scryfall.exceptions import ScryfallError
 
 logger = logging.getLogger(__name__)
@@ -91,6 +91,15 @@ class ScryfallClient:
 
 def _parse_card(raw: dict) -> Card:
     """Parse a raw Scryfall card object into a Card schema instance."""
+    faces = [
+        CardFace(
+            name=f.get("name", ""),
+            mana_cost=f.get("mana_cost", ""),
+            type_line=f.get("type_line", ""),
+            oracle_text=f.get("oracle_text", ""),
+        )
+        for f in raw.get("card_faces", [])
+    ]
     return Card(
         id=raw["id"],
         name=raw["name"],
@@ -104,4 +113,5 @@ def _parse_card(raw: dict) -> Card:
         toughness=raw.get("toughness"),
         loyalty=raw.get("loyalty"),
         image_uris=raw.get("image_uris"),
+        card_faces=faces,
     )

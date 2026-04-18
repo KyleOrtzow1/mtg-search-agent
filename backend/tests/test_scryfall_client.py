@@ -173,6 +173,53 @@ async def test_network_error_raises_scryfall_error() -> None:
         await client.search("t:creature", settings)
 
 
+async def test_parse_card_mdfc_populates_card_faces() -> None:
+    """_parse_card must populate card_faces from a Scryfall MDFC payload."""
+    settings = _make_settings(scryfall_rate_limit_ms=0)
+
+    raw_card = {
+        "id": "mdfc-001",
+        "name": "Spikefield Hazard // Spikefield Cave",
+        "type_line": "Instant // Land",
+        "colors": ["R"],
+        "color_identity": ["R"],
+        "cmc": 1.0,
+        "card_faces": [
+            {
+                "name": "Spikefield Hazard",
+                "mana_cost": "{R}",
+                "type_line": "Instant",
+                "oracle_text": "Spikefield Hazard deals 1 damage to any target.",
+            },
+            {
+                "name": "Spikefield Cave",
+                "mana_cost": "",
+                "type_line": "Land",
+                "oracle_text": "{T}: Add {R}.",
+            },
+        ],
+    }
+    page = _search_response([raw_card])
+    response = MagicMock(spec=httpx.Response)
+    response.status_code = 200
+    response.json.return_value = page
+
+    http_client = MagicMock(spec=httpx.AsyncClient)
+    http_client.get = AsyncMock(return_value=response)
+
+    client = ScryfallClient(http_client)
+    cards = await client.search("layout:modal_dfc", settings)
+
+    assert len(cards) == 1
+    card = cards[0]
+    assert len(card.card_faces) == 2
+    assert card.card_faces[0].name == "Spikefield Hazard"
+    assert card.card_faces[0].mana_cost == "{R}"
+    assert card.card_faces[0].oracle_text == "Spikefield Hazard deals 1 damage to any target."
+    assert card.card_faces[1].name == "Spikefield Cave"
+    assert card.card_faces[1].type_line == "Land"
+
+
 async def test_missing_fields_default_to_empty_string() -> None:
     """Cards missing mana_cost / oracle_text should parse with empty-string defaults."""
     settings = _make_settings(scryfall_rate_limit_ms=0)

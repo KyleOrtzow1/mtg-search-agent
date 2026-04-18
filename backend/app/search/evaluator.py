@@ -35,10 +35,19 @@ class BatchEvaluationResult(BaseModel):
 def _build_prompt(cards: list[Card], user_query: str) -> str:
     lines = [f'User is searching for: "{user_query}"', "", "Evaluate these cards:"]
     for card in cards:
-        entry = (
-            f"\n---\nID: {card.id}\nName: {card.name}\nType: {card.type_line}"
-            f"\nMana Cost: {card.mana_cost}\nText: {card.oracle_text}"
-        )
+        if card.card_faces:
+            face_text = ""
+            for face in card.card_faces:
+                face_text += (
+                    f"\n  Face: {face.name} | Type: {face.type_line}"
+                    f" | Cost: {face.mana_cost} | Text: {face.oracle_text}"
+                )
+            entry = f"\n---\nID: {card.id}\nName: {card.name}{face_text}"
+        else:
+            entry = (
+                f"\n---\nID: {card.id}\nName: {card.name}\nType: {card.type_line}"
+                f"\nMana Cost: {card.mana_cost}\nText: {card.oracle_text}"
+            )
         if card.power is not None and card.toughness is not None:
             entry += f"\nP/T: {card.power}/{card.toughness}"
         if card.loyalty is not None:
