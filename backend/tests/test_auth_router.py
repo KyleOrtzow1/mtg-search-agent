@@ -22,7 +22,7 @@ _COMMON_WHITELIST = [
 
 
 def _settings_with_whitelist(*emails: str) -> Settings:
-    return Settings(beta_whitelist_emails=list(emails))  # pyright: ignore[reportCallIssue]
+    return Settings(beta_whitelist_emails=",".join(emails))  # pyright: ignore[reportCallIssue]
 
 
 @pytest.fixture(autouse=True)

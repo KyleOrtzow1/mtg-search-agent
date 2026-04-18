@@ -21,16 +21,7 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
 
     # Closed-beta email whitelist (comma-separated in env, empty = block all)
-    beta_whitelist_emails: list[str] = []
-
-    @field_validator("beta_whitelist_emails", mode="before")
-    @classmethod
-    def _parse_whitelist(cls, v: object) -> list[str]:
-        if isinstance(v, str):
-            return [e.strip().lower() for e in v.split(",") if e.strip()]
-        if isinstance(v, list):
-            return [str(e).strip().lower() for e in v if str(e).strip()]
-        return []
+    beta_whitelist_emails: str = ""
 
     # JWT
     jwt_secret: str
