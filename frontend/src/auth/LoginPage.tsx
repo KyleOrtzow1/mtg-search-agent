@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError } from '../api/client';
 import { useAuth } from './AuthProvider';
 
 declare global {
@@ -21,6 +22,7 @@ declare global {
 export default function LoginPage() {
 	const { user, login } = useAuth();
 	const navigate = useNavigate();
+	const [authError, setAuthError] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (user) navigate('/');
@@ -40,7 +42,18 @@ export default function LoginPage() {
 			client_id: clientId,
 			scope: 'openid email profile',
 			callback: async ({ code }) => {
-				await login(code);
+				setAuthError(null);
+				try {
+					await login(code);
+				} catch (err) {
+					if (err instanceof ApiError && err.status === 403) {
+						setAuthError(
+							"You're not yet approved for the closed beta. Contact the team to request access."
+						);
+					} else {
+						setAuthError('Sign-in failed. Please try again.');
+					}
+				}
 			},
 		});
 		client.requestCode();
@@ -52,6 +65,7 @@ export default function LoginPage() {
 			<button type="button" id="google-signin-btn" onClick={handleSignIn}>
 				Sign in with Google
 			</button>
+			{authError && <p role="alert">{authError}</p>}
 		</div>
 	);
 }

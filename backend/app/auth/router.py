@@ -53,6 +53,12 @@ async def google_callback(
 ) -> GoogleCallbackResponse:
     info = await fetch_user_info(payload.code, settings)
 
+    if info.email.lower() not in settings.beta_whitelist_emails:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This email address has not been approved for the closed beta.",
+        )
+
     user = await db.scalar(select(User).where(User.google_sub == info.sub))
     if user is None:
         user = User(

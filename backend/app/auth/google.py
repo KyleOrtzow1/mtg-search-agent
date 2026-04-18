@@ -107,6 +107,12 @@ async def get_google_user_info(
             detail="Invalid token issuer",
         )
 
+    if claims.get("email_verified") is not True:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google account email is not verified",
+        )
+
     sub = claims.get("sub")
     email = claims.get("email")
     name = claims.get("name") or email

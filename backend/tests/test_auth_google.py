@@ -53,6 +53,7 @@ def _make_id_token(
     email: str = "alice@example.com",
     name: str = "Alice",
     picture: str | None = "https://example.com/alice.jpg",
+    email_verified: bool | None = True,
 ) -> str:
     now = int(time.time())
     claims: dict = {
@@ -66,6 +67,8 @@ def _make_id_token(
     }
     if picture is not None:
         claims["picture"] = picture
+    if email_verified is not None:
+        claims["email_verified"] = email_verified
     return jwt.encode(claims, pem, algorithm="RS256", headers={"kid": KID})
 
 
@@ -167,6 +170,36 @@ async def test_missing_id_token_rejected() -> None:
         if request.url.host == "oauth2.googleapis.com":
             return httpx.Response(200, json={"access_token": "opaque"})
         return httpx.Response(404)
+
+    async with _make_client(handler) as client:
+        with pytest.raises(HTTPException) as exc:
+            await get_google_user_info("fake-code", _settings(), http_client=client)
+    assert exc.value.status_code == 401
+
+
+async def test_unverified_email_rejected() -> None:
+    pem, jwks = _keypair()
+    id_token = _make_id_token(pem, email_verified=False)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"id_token": id_token})
+        return httpx.Response(200, json=jwks)
+
+    async with _make_client(handler) as client:
+        with pytest.raises(HTTPException) as exc:
+            await get_google_user_info("fake-code", _settings(), http_client=client)
+    assert exc.value.status_code == 401
+
+
+async def test_missing_email_verified_claim_rejected() -> None:
+    pem, jwks = _keypair()
+    id_token = _make_id_token(pem, email_verified=None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"id_token": id_token})
+        return httpx.Response(200, json=jwks)
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
