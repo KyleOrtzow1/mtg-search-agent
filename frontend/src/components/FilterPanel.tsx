@@ -1,4 +1,5 @@
 import type { CardType, Color, FilterState, Format } from '../types/generated';
+import type { ColorFilterMode } from '../types/utils';
 
 const COLORS: Color[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 const FORMATS: Format[] = [
@@ -56,6 +57,18 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 						{color}
 					</label>
 				))}
+				<label>
+					Mode:{' '}
+					<select
+						value={filters.colorFilterMode ?? 'identity'}
+						onChange={(e) =>
+							onChange({ ...filters, colorFilterMode: e.target.value as ColorFilterMode })
+						}
+					>
+						<option value="identity">Color Identity</option>
+						<option value="color">Color</option>
+					</select>
+				</label>
 			</fieldset>
 
 			<label>
