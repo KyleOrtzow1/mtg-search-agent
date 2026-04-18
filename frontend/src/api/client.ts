@@ -1,5 +1,15 @@
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
+export class ApiError extends Error {
+	constructor(
+		public readonly status: number,
+		message: string
+	) {
+		super(message);
+		this.name = 'ApiError';
+	}
+}
+
 function getToken(): string | null {
 	return localStorage.getItem('auth_token');
 }
@@ -19,7 +29,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 		body: body !== undefined ? JSON.stringify(body) : undefined,
 	});
 	if (!res.ok) {
-		throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+		throw new ApiError(res.status, await res.text());
 	}
 	return res.json() as Promise<T>;
 }

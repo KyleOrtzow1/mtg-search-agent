@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
+    # Closed-beta email whitelist (comma-separated in env, empty = block all)
+    beta_whitelist_emails: str = ""
+
     # JWT
     jwt_secret: str
     jwt_access_token_expire_minutes: int = 30

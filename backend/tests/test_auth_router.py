@@ -1,11 +1,38 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import httpx
+import pytest
 from app.auth.google import GoogleUserInfo
+from app.config import Settings, get_settings
+from app.main import app
 from app.models import User
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+# All emails used by helpers in this module so existing tests stay passing.
+_COMMON_WHITELIST = [
+    "alice@example.com",
+    "alice@new.example.com",
+    "a@b.com",
+    "b@b.com",
+    "c@b.com",
+    "d@b.com",
+]
+
+
+def _settings_with_whitelist(*emails: str) -> Settings:
+    return Settings(beta_whitelist_emails=",".join(emails))  # pyright: ignore[reportCallIssue]
+
+
+@pytest.fixture(autouse=True)
+def _approve_test_emails() -> Iterator[None]:
+    """Override get_settings so all tests in this module have an approved whitelist."""
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(*_COMMON_WHITELIST)
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
 
 
 async def _login(
@@ -197,3 +224,82 @@ async def test_logout_clears_cookie(
     set_cookie = resp.headers.get("set-cookie", "")
     assert "refresh_token" in set_cookie
     assert "max-age=0" in set_cookie.lower() or "expires=" in set_cookie.lower()
+
+
+# --- whitelist tests ---
+
+
+async def test_callback_approved_email_succeeds(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(
+        GoogleUserInfo(
+            sub="approved-sub", email="approved@example.com", name="Approved", picture=None
+        )
+    )
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(
+        "approved@example.com"
+    )
+    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert resp.status_code == 200
+    assert resp.json()["user"]["email"] == "approved@example.com"
+
+
+async def test_callback_rejected_new_user(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(
+        GoogleUserInfo(sub="blocked-sub", email="blocked@example.com", name="Blocked", picture=None)
+    )
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(
+        "someone-else@example.com"
+    )
+    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert resp.status_code == 403
+
+
+async def test_callback_revoked_existing_user(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+    db_session: AsyncSession,
+) -> None:
+    # First sign-in while approved
+    override_google_user_info(
+        GoogleUserInfo(sub="revoke-sub", email="revokeme@example.com", name="Revoke", picture=None)
+    )
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(
+        "revokeme@example.com"
+    )
+    first = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert first.status_code == 200
+
+    # Remove from whitelist — second sign-in should be blocked
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist()
+    second = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert second.status_code == 403
+
+
+async def test_callback_whitelist_case_insensitive(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(
+        GoogleUserInfo(sub="case-sub", email="ALICE@EXAMPLE.COM", name="Alice", picture=None)
+    )
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist("alice@example.com")
+    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert resp.status_code == 200
+
+
+async def test_callback_empty_whitelist_blocks_all(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(
+        GoogleUserInfo(sub="any-sub", email="anyone@example.com", name="Anyone", picture=None)
+    )
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist()
+    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert resp.status_code == 403
