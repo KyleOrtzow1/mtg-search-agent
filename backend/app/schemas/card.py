@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ImageUris(BaseModel):
@@ -8,6 +8,13 @@ class ImageUris(BaseModel):
     png: str | None = None
     art_crop: str | None = None
     border_crop: str | None = None
+
+
+class CardFace(BaseModel):
+    name: str
+    mana_cost: str = ""
+    type_line: str = ""
+    oracle_text: str = ""
 
 
 class Card(BaseModel):
@@ -23,6 +30,7 @@ class Card(BaseModel):
     toughness: str | None = None
     loyalty: str | None = None
     image_uris: ImageUris | None = None
+    card_faces: list[CardFace] = Field(default_factory=list)
 
 
 class CardResult(Card):
