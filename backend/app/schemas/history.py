@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from app.schemas.card import CardResult, ImageUris
+from app.schemas.card import CardFace, CardResult, ImageUris
 from app.schemas.filters import FilterState
 
 
@@ -44,6 +44,7 @@ class SearchResultItem(BaseModel):
     toughness: str | None
     loyalty: str | None
     image_uris: ImageUris | None
+    card_faces: list[CardFace] | None = None
     power_score: int
     relevant: bool
     reasoning: str

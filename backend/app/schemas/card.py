@@ -15,6 +15,7 @@ class CardFace(BaseModel):
     mana_cost: str = ""
     type_line: str = ""
     oracle_text: str = ""
+    image_uris: ImageUris | None = None
 
 
 class Card(BaseModel):
