@@ -14,11 +14,13 @@ const DEFAULT_FILTER_STATE: FilterState = {
 export function useFilters() {
 	const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
 	const hasLoadedPrefs = useRef(false);
+	const skipNextSave = useRef(false);
 
 	useEffect(() => {
 		apiClient
 			.get<FilterState>('/api/preferences')
 			.then((prefs) => {
+				skipNextSave.current = true;
 				setFilters({
 					colors: prefs.colors ?? [],
 					format: prefs.format ?? null,
@@ -35,6 +37,10 @@ export function useFilters() {
 
 	useEffect(() => {
 		if (!hasLoadedPrefs.current) return;
+		if (skipNextSave.current) {
+			skipNextSave.current = false;
+			return;
+		}
 		const timer = setTimeout(() => {
 			apiClient.put('/api/preferences', filters).catch(() => {});
 		}, 500);
