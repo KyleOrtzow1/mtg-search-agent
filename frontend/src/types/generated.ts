@@ -292,6 +292,8 @@ export interface SearchSessionSummary {
   loops_completed: number;
   total_cards_evaluated: number;
   top_card_previews: CardResult[];
+  total_tokens?: number | null;
+  total_cost_usd?: number | null;
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
@@ -313,4 +315,56 @@ export interface SearchResultItem {
   power_score: number;
   relevant: boolean;
   reasoning: string;
+}
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "StageUsage".
+ */
+export interface StageUsage {
+  stage_name: "query_generation" | "evaluation" | "decision";
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cached_tokens?: number;
+  cost_usd: number;
+  call_count: number;
+}
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "LoopUsage".
+ */
+export interface LoopUsage {
+  loop_number: number;
+  stages: StageUsage[];
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  total_tokens: number;
+  total_cost_usd: number;
+}
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "ModelUsageSummary".
+ */
+export interface ModelUsageSummary {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cached_tokens?: number;
+  cost_usd: number;
+  call_count: number;
+}
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "SearchUsage".
+ */
+export interface SearchUsage {
+  loops: LoopUsage[];
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  total_tokens: number;
+  total_cost_usd: number;
+  per_model: {
+    [k: string]: ModelUsageSummary;
+  };
 }

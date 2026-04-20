@@ -1,10 +1,79 @@
 """Integration tests for GET /api/search/history and GET /api/search/{id}."""
 
+from datetime import UTC, datetime
+from typing import Any
+
 from app.models import SearchSession, User
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.api.conftest import _make_completed_session
+
+_SAMPLE_USAGE: dict[str, Any] = {
+    "loops": [
+        {
+            "loop_number": 1,
+            "stages": [
+                {
+                    "stage_name": "query_generation",
+                    "model": "gpt-5.4",
+                    "prompt_tokens": 200,
+                    "completion_tokens": 80,
+                    "total_tokens": 280,
+                    "cached_tokens": 0,
+                    "cost_usd": 0.0017,
+                    "call_count": 2,
+                },
+                {
+                    "stage_name": "evaluation",
+                    "model": "gpt-5.4-nano",
+                    "prompt_tokens": 300,
+                    "completion_tokens": 120,
+                    "total_tokens": 420,
+                    "cached_tokens": 0,
+                    "cost_usd": 0.00021,
+                    "call_count": 1,
+                },
+                {
+                    "stage_name": "decision",
+                    "model": "gpt-5.4",
+                    "prompt_tokens": 150,
+                    "completion_tokens": 60,
+                    "total_tokens": 210,
+                    "cached_tokens": 0,
+                    "cost_usd": 0.00128,
+                    "call_count": 1,
+                },
+            ],
+            "total_prompt_tokens": 650,
+            "total_completion_tokens": 260,
+            "total_tokens": 910,
+            "total_cost_usd": 0.00319,
+        }
+    ],
+    "total_prompt_tokens": 650,
+    "total_completion_tokens": 260,
+    "total_tokens": 910,
+    "total_cost_usd": 0.00319,
+    "per_model": {
+        "gpt-5.4": {
+            "prompt_tokens": 350,
+            "completion_tokens": 140,
+            "total_tokens": 490,
+            "cached_tokens": 0,
+            "cost_usd": 0.00298,
+            "call_count": 3,
+        },
+        "gpt-5.4-nano": {
+            "prompt_tokens": 300,
+            "completion_tokens": 120,
+            "total_tokens": 420,
+            "cached_tokens": 0,
+            "cost_usd": 0.00021,
+            "call_count": 1,
+        },
+    },
+}
 
 
 async def test_history_returns_only_current_user_completed_sessions(
@@ -102,3 +171,81 @@ async def test_get_session_returns_summary(
     assert data["query_text"] == "my session"
     assert data["status"] == "completed"
     assert "top_card_previews" in data
+
+
+async def test_get_session_usage_returns_search_usage(
+    client: AsyncClient,
+    authenticated_user: tuple[User, str],
+    db_session: AsyncSession,
+) -> None:
+    user, token = authenticated_user
+    session = SearchSession(
+        user_id=user.id,
+        query_text="usage test",
+        filters={
+            "colors": [],
+            "format": None,
+            "max_cmc": None,
+            "card_types": [],
+            "color_filter_mode": "identity",
+        },
+        loops_completed=1,
+        total_cards_evaluated=5,
+        top_cards=[],
+        status="completed",
+        completed_at=datetime.now(UTC),
+        usage_stats=_SAMPLE_USAGE,
+        total_tokens=910,
+        total_cost_usd=0.00319,
+    )
+    db_session.add(session)
+    await db_session.flush()
+    await db_session.refresh(session)
+
+    resp = await client.get(
+        f"/api/search/{session.id}/usage",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_tokens"] == 910
+    assert len(data["loops"]) == 1
+    assert len(data["loops"][0]["stages"]) == 3
+    assert "gpt-5.4" in data["per_model"]
+
+
+async def test_get_session_usage_returns_404_for_another_users_session(
+    client: AsyncClient,
+    authenticated_user: tuple[User, str],
+    db_session: AsyncSession,
+) -> None:
+    user, token = authenticated_user
+
+    other = User(google_sub="other-sub-usage", email="other-usage@example.com", name="Other3")
+    db_session.add(other)
+    await db_session.flush()
+    await db_session.refresh(other)
+
+    other_session = await _make_completed_session(db_session, other, query_text="private")
+
+    resp = await client.get(
+        f"/api/search/{other_session.id}/usage",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 404
+
+
+async def test_get_session_usage_returns_404_when_stats_not_available(
+    client: AsyncClient,
+    authenticated_user: tuple[User, str],
+    db_session: AsyncSession,
+) -> None:
+    user, token = authenticated_user
+    session = await _make_completed_session(db_session, user, query_text="no usage")
+    # usage_stats is NULL by default in _make_completed_session
+
+    resp = await client.get(
+        f"/api/search/{session.id}/usage",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 404

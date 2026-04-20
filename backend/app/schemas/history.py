@@ -27,6 +27,8 @@ class SearchSessionSummary(BaseModel):
     loops_completed: int
     total_cards_evaluated: int
     top_card_previews: list[CardResult]
+    total_tokens: int | None = None
+    total_cost_usd: float | None = None
 
 
 class SearchResultItem(BaseModel):

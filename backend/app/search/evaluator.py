@@ -4,7 +4,9 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from app.config import Settings
+from app.pricing import calculate_cost
 from app.schemas.card import Card
+from app.schemas.usage import StageUsage
 
 logger = logging.getLogger(__name__)
 
@@ -61,30 +63,68 @@ async def evaluate_batch(
     user_query: str,
     client: AsyncOpenAI,
     settings: Settings,
-) -> list[CardEvaluation]:
+) -> tuple[list[CardEvaluation], StageUsage]:
     """Evaluate a batch of cards with one LLM call. Retries once on failure.
 
-    Returns an empty list if both attempts fail (caller logs and skips).
+    Returns an empty list paired with whatever usage was recorded if both attempts fail.
     """
+    model = settings.evaluation_model
+    prompt_tokens = 0
+    completion_tokens = 0
+    cached_tokens = 0
+    call_count = 0
+
     if not cards:
-        return []
+        return [], StageUsage(
+            stage_name="evaluation",
+            model=model,
+            prompt_tokens=0,
+            completion_tokens=0,
+            total_tokens=0,
+            cost_usd=0.0,
+            call_count=0,
+        )
+
+    def _accumulate_usage(response: object) -> None:
+        nonlocal prompt_tokens, completion_tokens, cached_tokens, call_count
+        usage = getattr(response, "usage", None)
+        if usage:
+            prompt_tokens += usage.prompt_tokens
+            completion_tokens += usage.completion_tokens
+            details = getattr(usage, "prompt_tokens_details", None)
+            cached_tokens += getattr(details, "cached_tokens", 0) or 0
+        call_count += 1
 
     async def _attempt() -> list[CardEvaluation]:
         response = await client.beta.chat.completions.parse(
-            model=settings.evaluation_model,
+            model=model,
             messages=[
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": _build_prompt(cards, user_query)},
             ],
             response_format=BatchEvaluationResult,
         )
+        _accumulate_usage(response)
         result = response.choices[0].message.parsed
         if result is None:
             raise ValueError("Parsed response was None")
         return result.evaluations
 
+    def _build_stage_usage() -> StageUsage:
+        return StageUsage(
+            stage_name="evaluation",
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            cached_tokens=cached_tokens,
+            cost_usd=calculate_cost(model, prompt_tokens, completion_tokens, cached_tokens),
+            call_count=call_count,
+        )
+
     try:
-        return await _attempt()
+        evals = await _attempt()
+        return evals, _build_stage_usage()
     except Exception as exc:
         logger.warning(
             "evaluate_batch failed for %d cards, retrying: %s",
@@ -92,11 +132,12 @@ async def evaluate_batch(
             exc,
         )
         try:
-            return await _attempt()
+            evals = await _attempt()
+            return evals, _build_stage_usage()
         except Exception as exc2:
             logger.warning(
                 "evaluate_batch retry failed for %d cards, skipping: %s",
                 len(cards),
                 exc2,
             )
-            return []
+            return [], _build_stage_usage()

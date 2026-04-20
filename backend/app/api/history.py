@@ -11,6 +11,7 @@ from app.models.search_session import SearchSession as SearchSessionModel
 from app.schemas.card import CardResult
 from app.schemas.filters import FilterState
 from app.schemas.history import PaginatedResponse, SearchResultItem, SearchSessionSummary
+from app.schemas.usage import SearchUsage
 
 router = APIRouter(prefix="/api/search", tags=["history"])
 
@@ -29,6 +30,10 @@ def _session_to_summary(session: SearchSessionModel) -> SearchSessionSummary:
             "loops_completed": session.loops_completed,
             "total_cards_evaluated": session.total_cards_evaluated,
             "top_card_previews": previews,
+            "total_tokens": session.total_tokens,
+            "total_cost_usd": float(session.total_cost_usd)
+            if session.total_cost_usd is not None
+            else None,
         }
     )
 
@@ -126,3 +131,19 @@ async def list_session_cards(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/{session_id}/usage", response_model=SearchUsage)
+async def get_session_usage(
+    session_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> SearchUsage:
+    session = await db.scalar(select(SearchSessionModel).where(SearchSessionModel.id == session_id))
+    if session is None or session.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    if session.usage_stats is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Usage stats not available"
+        )
+    return SearchUsage.model_validate(session.usage_stats)
