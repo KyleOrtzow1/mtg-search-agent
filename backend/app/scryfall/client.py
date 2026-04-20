@@ -97,6 +97,7 @@ def _parse_card(raw: dict) -> Card:
             mana_cost=f.get("mana_cost", ""),
             type_line=f.get("type_line", ""),
             oracle_text=f.get("oracle_text", ""),
+            image_uris=f.get("image_uris"),
         )
         for f in raw.get("card_faces", [])
     ]

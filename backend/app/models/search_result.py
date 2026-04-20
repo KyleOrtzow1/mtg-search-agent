@@ -34,6 +34,7 @@ class SearchResult(Base):
     toughness: Mapped[str | None] = mapped_column(String(20), nullable=True)
     loyalty: Mapped[str | None] = mapped_column(String(20), nullable=True)
     image_uris: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    card_faces: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     power_score: Mapped[int] = mapped_column(Integer, nullable=False)
     relevant: Mapped[bool] = mapped_column(Boolean, nullable=False)
     reasoning: Mapped[str] = mapped_column(Text, nullable=False)

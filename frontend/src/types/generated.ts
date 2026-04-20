@@ -94,6 +94,7 @@ export interface CardFace {
   mana_cost?: string;
   type_line?: string;
   oracle_text?: string;
+  image_uris?: ImageUris | null;
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
@@ -312,6 +313,7 @@ export interface SearchResultItem {
   toughness: string | null;
   loyalty: string | null;
   image_uris: ImageUris | null;
+  card_faces?: CardFace[] | null;
   power_score: number;
   relevant: boolean;
   reasoning: string;

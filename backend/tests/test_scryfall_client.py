@@ -220,6 +220,53 @@ async def test_parse_card_mdfc_populates_card_faces() -> None:
     assert card.card_faces[1].type_line == "Land"
 
 
+async def test_parse_card_mdfc_face_image_uris() -> None:
+    """Per-face image_uris must be parsed into CardFace.image_uris for MDFCs."""
+    settings = _make_settings(scryfall_rate_limit_ms=0)
+
+    raw_card = {
+        "id": "mdfc-002",
+        "name": "Malakir Rebirth // Malakir Mending",
+        "type_line": "Instant // Land",
+        "colors": ["B"],
+        "color_identity": ["B"],
+        "cmc": 1.0,
+        "card_faces": [
+            {
+                "name": "Malakir Rebirth",
+                "mana_cost": "{B}",
+                "type_line": "Instant",
+                "oracle_text": "...",
+                "image_uris": {"normal": "https://example.com/front.jpg"},
+            },
+            {
+                "name": "Malakir Mending",
+                "mana_cost": "",
+                "type_line": "Land",
+                "oracle_text": "...",
+                "image_uris": {"normal": "https://example.com/back.jpg"},
+            },
+        ],
+    }
+    page = _search_response([raw_card])
+    response = MagicMock(spec=httpx.Response)
+    response.status_code = 200
+    response.json.return_value = page
+
+    http_client = MagicMock(spec=httpx.AsyncClient)
+    http_client.get = AsyncMock(return_value=response)
+
+    client = ScryfallClient(http_client)
+    cards = await client.search("layout:modal_dfc", settings)
+
+    card = cards[0]
+    assert card.image_uris is None
+    assert card.card_faces[0].image_uris is not None
+    assert card.card_faces[0].image_uris.normal == "https://example.com/front.jpg"
+    assert card.card_faces[1].image_uris is not None
+    assert card.card_faces[1].image_uris.normal == "https://example.com/back.jpg"
+
+
 async def test_missing_fields_default_to_empty_string() -> None:
     """Cards missing mana_cost / oracle_text should parse with empty-string defaults."""
     settings = _make_settings(scryfall_rate_limit_ms=0)

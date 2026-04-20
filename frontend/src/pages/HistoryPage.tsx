@@ -17,6 +17,7 @@ function toCardResult(item: SearchResultItem): CardResult {
 		color_identity: item.color_identity,
 		cmc: item.cmc,
 		image_uris: item.image_uris ?? undefined,
+		card_faces: item.card_faces ?? undefined,
 		power_score: item.power_score,
 		relevant: item.relevant,
 		reasoning: item.reasoning,
