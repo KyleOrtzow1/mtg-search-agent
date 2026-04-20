@@ -64,8 +64,11 @@ migration message:
     cd backend && uv run alembic revision --autogenerate -m "{{message}}"
 
 # Set up a new worktree: install deps, apply migrations, then start the full dev stack
+# Skips pre-commit install — core.hooksPath is already configured from the main worktree
 worktree-start:
-    just setup
+    cd backend && uv sync
+    cd frontend && pnpm install
+    just gen-types
     docker compose up -d --wait db
     just migrate
     docker compose up --watch
