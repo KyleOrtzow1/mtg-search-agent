@@ -7,8 +7,10 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from app.config import Settings
+from app.pricing import calculate_cost
 from app.schemas.filters import FilterState
 from app.schemas.search import EvalStats
+from app.schemas.usage import StageUsage
 from app.scryfall.tag_search import fuzzy_search
 
 logger = logging.getLogger(__name__)
@@ -295,8 +297,14 @@ async def generate_query(
     tags: list[str],
     client: AsyncOpenAI,
     settings: Settings,
-) -> GeneratedQuery:
+) -> tuple[GeneratedQuery, StageUsage]:
     """Generate the next Scryfall query using the LLM with optional tag_search tool calls."""
+    model = settings.query_generator_model
+    prompt_tokens = 0
+    completion_tokens = 0
+    cached_tokens = 0
+    call_count = 0
+
     messages: list = [
         {"role": "system", "content": _SYSTEM_PROMPT},
         {
@@ -308,10 +316,17 @@ async def generate_query(
     # Tool-calling loop: intermediate turns use create(), final turn uses parse()
     while True:
         resp = await client.chat.completions.create(
-            model=settings.query_generator_model,
+            model=model,
             messages=messages,
             tools=[_TAG_SEARCH_TOOL],
         )
+        if resp.usage:
+            prompt_tokens += resp.usage.prompt_tokens
+            completion_tokens += resp.usage.completion_tokens
+            details = getattr(resp.usage, "prompt_tokens_details", None)
+            cached_tokens += getattr(details, "cached_tokens", 0) or 0
+        call_count += 1
+
         msg = resp.choices[0].message
         messages.append(msg)  # MUST append before tool results
 
@@ -327,11 +342,29 @@ async def generate_query(
 
     # Final structured parse — no tools= so the model must produce content
     final = await client.beta.chat.completions.parse(
-        model=settings.query_generator_model,
+        model=model,
         messages=messages,
         response_format=GeneratedQuery,
     )
+    if final.usage:
+        prompt_tokens += final.usage.prompt_tokens
+        completion_tokens += final.usage.completion_tokens
+        details = getattr(final.usage, "prompt_tokens_details", None)
+        cached_tokens += getattr(details, "cached_tokens", 0) or 0
+    call_count += 1
+
+    stage_usage = StageUsage(
+        stage_name="query_generation",
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=prompt_tokens + completion_tokens,
+        cached_tokens=cached_tokens,
+        cost_usd=calculate_cost(model, prompt_tokens, completion_tokens, cached_tokens),
+        call_count=call_count,
+    )
+
     result = final.choices[0].message.parsed
     if result is None:
         raise ValueError("Query generator LLM returned an empty structured response")
-    return result
+    return result, stage_usage

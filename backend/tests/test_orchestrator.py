@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.models.user import User
 from app.schemas.card import Card, CardResult
 from app.schemas.filters import FilterState
+from app.schemas.usage import StageUsage
 from app.schemas.websocket import ServerMessage
 from app.search.decision import SearchDecision
 from app.search.evaluator import CardEvaluation
@@ -70,20 +71,39 @@ def _eval(card_id: str, power_score: int = 7, relevant: bool = True) -> CardEval
     )
 
 
-def _stop_decision() -> SearchDecision:
-    return SearchDecision(should_continue=False, reasoning="good enough", refinement_hints=[])
+def _stage_usage(
+    stage: str,
+    model: str = "gpt-5.4",
+    prompt: int = 100,
+    completion: int = 50,
+) -> StageUsage:
+    return StageUsage(
+        stage_name=stage,  # type: ignore[arg-type]
+        model=model,
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        total_tokens=prompt + completion,
+        cost_usd=0.0,
+        call_count=1,
+    )
 
 
-def _continue_decision() -> SearchDecision:
+def _stop_decision() -> tuple[SearchDecision, StageUsage]:
+    return SearchDecision(
+        should_continue=False, reasoning="good enough", refinement_hints=[]
+    ), _stage_usage("decision")
+
+
+def _continue_decision() -> tuple[SearchDecision, StageUsage]:
     return SearchDecision(
         should_continue=True,
         reasoning="needs more",
         refinement_hints=["try different tags"],
-    )
+    ), _stage_usage("decision")
 
 
-def _generated_query(q: str = "draw spells") -> GeneratedQuery:
-    return GeneratedQuery(query=q, explanation="test query")
+def _generated_query(q: str = "draw spells") -> tuple[GeneratedQuery, StageUsage]:
+    return GeneratedQuery(query=q, explanation="test query"), _stage_usage("query_generation")
 
 
 def _build_orchestrator(
@@ -146,7 +166,10 @@ async def test_single_loop_stop_returns_top_cards(db_session: AsyncSession, user
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
-        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=evals)),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=(evals, _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
         patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
     ):
         orch = _build_orchestrator(db_session, user.id, cancel, emitted, _scryfall_returning(cards))
@@ -165,19 +188,21 @@ async def test_single_loop_stop_returns_top_cards(db_session: AsyncSession, user
 @pytest.mark.asyncio
 async def test_loops_completed_increments_correctly(db_session: AsyncSession, user: User) -> None:
     cards = [_card("a")]
-    evals = [_eval("a")]
     emitted: list[ServerMessage] = []
     cancel = asyncio.Event()
     call_count = 0
 
-    async def _decide_side_effect(*_args: Any, **_kwargs: Any) -> SearchDecision:
+    async def _decide_side_effect(*_args: Any, **_kwargs: Any) -> tuple[SearchDecision, StageUsage]:
         nonlocal call_count
         call_count += 1
         return _continue_decision() if call_count == 1 else _stop_decision()
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
-        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=evals)),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=([_eval("a")], _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
         patch(f"{_ORCH}.decide", new=AsyncMock(side_effect=_decide_side_effect)),
     ):
         orch = _build_orchestrator(db_session, user.id, cancel, emitted, _scryfall_returning(cards))
@@ -194,7 +219,10 @@ async def test_cancel_before_first_loop(db_session: AsyncSession, user: User) ->
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
-        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=[])),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=([], _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
         patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
     ):
         orch = _build_orchestrator(db_session, user.id, cancel, emitted)
@@ -212,7 +240,7 @@ async def test_scryfall_returns_empty_no_evaluation_called(
 ) -> None:
     emitted: list[ServerMessage] = []
     cancel = asyncio.Event()
-    eval_mock = AsyncMock(return_value=[])
+    eval_mock = AsyncMock(return_value=([], _stage_usage("evaluation", "gpt-5.4-nano")))
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
@@ -230,7 +258,7 @@ async def test_cached_cards_not_re_evaluated(db_session: AsyncSession, user: Use
     card = _card("cached-id")
     emitted: list[ServerMessage] = []
     cancel = asyncio.Event()
-    eval_mock = AsyncMock(return_value=[])
+    eval_mock = AsyncMock(return_value=([], _stage_usage("evaluation", "gpt-5.4-nano")))
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
@@ -256,7 +284,10 @@ async def test_llm_error_sets_status_to_error(db_session: AsyncSession, user: Us
             "app.search.orchestrator.generate_query",
             new=AsyncMock(side_effect=RuntimeError("OpenAI down")),
         ),
-        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=[])),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=([], _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
         patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
     ):
         orch = _build_orchestrator(db_session, user.id, cancel, emitted)
@@ -282,7 +313,10 @@ async def test_compute_top_cards_always_includes_perfect_scores(
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
-        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=perfect_evals)),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=(perfect_evals, _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
         patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
     ):
         orch = _build_orchestrator(db_session, user.id, cancel, emitted, _scryfall_returning(cards))
@@ -306,7 +340,10 @@ async def test_compute_top_cards_fills_up_to_display_limit(
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
-        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=evals)),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=(evals, _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
         patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
     ):
         orch = _build_orchestrator(db_session, user.id, cancel, emitted, _scryfall_returning(cards))
@@ -329,7 +366,10 @@ async def test_scryfall_error_emits_recoverable_error_and_breaks(
 
     with (
         patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
-        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=[])),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=([], _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
         patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
     ):
         orch = _build_orchestrator(db_session, user.id, cancel, emitted, scryfall_mock)
@@ -340,3 +380,147 @@ async def test_scryfall_error_emits_recoverable_error_and_breaks(
     assert len(error_msgs) == 1
     assert error_msgs[0].recoverable is True  # type: ignore[attr-defined]
     assert any(m.type == "search_complete" for m in emitted)
+
+
+@pytest.mark.asyncio
+async def test_usage_accumulated_across_two_loops(db_session: AsyncSession, user: User) -> None:
+    """Verify per-loop and per-search usage is accumulated correctly.
+
+    Loop 1: 2 cards in 1 batch, then stop.
+    Each stage returns fixed token counts so totals are deterministic.
+    """
+    cards_loop1 = [_card("x"), _card("y")]
+    evals_loop1 = [_eval("x"), _eval("y")]
+
+    query_usage = _stage_usage("query_generation", "gpt-5.4", prompt=200, completion=80)
+    eval_usage = _stage_usage("evaluation", "gpt-5.4-nano", prompt=300, completion=120)
+    decision_usage = _stage_usage("decision", "gpt-5.4", prompt=150, completion=60)
+
+    emitted: list[ServerMessage] = []
+    cancel = asyncio.Event()
+    call_count = 0
+
+    async def _decide_two_loops(*_args: Any, **_kwargs: Any) -> tuple[SearchDecision, StageUsage]:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return SearchDecision(
+                should_continue=True, reasoning="continue", refinement_hints=[]
+            ), decision_usage
+        return SearchDecision(
+            should_continue=False, reasoning="done", refinement_hints=[]
+        ), decision_usage
+
+    with (
+        patch(
+            f"{_ORCH}.generate_query",
+            new=AsyncMock(
+                return_value=(GeneratedQuery(query="draw", explanation="test"), query_usage)
+            ),
+        ),
+        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(return_value=(evals_loop1, eval_usage))),
+        patch(f"{_ORCH}.decide", new=AsyncMock(side_effect=_decide_two_loops)),
+    ):
+        orch = _build_orchestrator(
+            db_session, user.id, cancel, emitted, _scryfall_returning(cards_loop1)
+        )
+        await orch.run("draw spells", FilterState())
+
+    assert orch._loops_completed == 2
+    assert len(orch._loop_usages) == 2
+
+    loop1 = orch._loop_usages[0]
+    assert loop1.loop_number == 1
+    assert loop1.total_prompt_tokens == 200 + 300 + 150
+    assert loop1.total_completion_tokens == 80 + 120 + 60
+
+    from app.search.orchestrator import _build_search_usage
+
+    usage = _build_search_usage(orch._loop_usages)
+    # Loop 2 sees all cards as cached (same Scryfall mock), so eval is skipped
+    # Loop 1: query=200, eval=300, decision=150
+    # Loop 2: query=200, eval=0 (cached), decision=150
+    assert usage.total_prompt_tokens == (200 + 300 + 150) + (200 + 0 + 150)
+    assert usage.total_completion_tokens == (80 + 120 + 60) + (80 + 0 + 60)
+    assert len(usage.loops) == 2
+    assert set(usage.per_model.keys()) == {"gpt-5.4", "gpt-5.4-nano"}
+    # eval only ran in loop 1
+    assert usage.per_model["gpt-5.4-nano"].prompt_tokens == 300
+
+
+@pytest.mark.asyncio
+async def test_usage_persisted_to_db(db_session: AsyncSession, user: User) -> None:
+    """total_tokens and total_cost_usd are written to the SearchSession row."""
+    from app.models.search_session import SearchSession as SearchSessionModel
+    from sqlalchemy import select as sa_select
+
+    cards = [_card("a")]
+    emitted: list[ServerMessage] = []
+    cancel = asyncio.Event()
+
+    with (
+        patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=([_eval("a")], _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
+        patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
+    ):
+        orch = _build_orchestrator(db_session, user.id, cancel, emitted, _scryfall_returning(cards))
+        await orch.run("draw spells", FilterState())
+
+    row = await db_session.scalar(
+        sa_select(SearchSessionModel).where(SearchSessionModel.user_id == user.id)
+    )
+    assert row is not None
+    assert row.total_tokens is not None
+    assert row.total_tokens > 0
+    assert row.total_cost_usd is not None
+    assert row.usage_stats is not None
+    assert "loops" in row.usage_stats
+
+
+@pytest.mark.asyncio
+async def test_parallel_batches_aggregated_into_single_eval_stage(
+    db_session: AsyncSession, user: User
+) -> None:
+    """When Scryfall returns more cards than evaluation_batch_size, multiple batches
+    run concurrently via asyncio.gather. Their usage must be summed into one eval stage."""
+    settings = get_settings()
+    batch_size = settings.evaluation_batch_size
+    # Create enough cards to produce exactly 2 batches
+    n = batch_size + 1
+    cards = [_card(str(i)) for i in range(n)]
+
+    emitted: list[ServerMessage] = []
+    cancel = asyncio.Event()
+
+    # Each batch call returns distinct token counts so we can verify summation
+    batch_call_index = 0
+
+    async def _eval_batch_side_effect(
+        batch: list, *_args: Any, **_kwargs: Any
+    ) -> tuple[list, StageUsage]:
+        nonlocal batch_call_index
+        batch_call_index += 1
+        batch_evals = [_eval(c.id) for c in batch]
+        usage = _stage_usage(
+            "evaluation", "gpt-5.4-nano", prompt=100 * batch_call_index, completion=40
+        )
+        return batch_evals, usage
+
+    with (
+        patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
+        patch(f"{_ORCH}.evaluate_batch", new=AsyncMock(side_effect=_eval_batch_side_effect)),
+        patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
+    ):
+        orch = _build_orchestrator(db_session, user.id, cancel, emitted, _scryfall_returning(cards))
+        await orch.run("test", FilterState())
+
+    assert len(orch._loop_usages) == 1
+    eval_stage = orch._loop_usages[0].stages[1]
+    assert eval_stage.stage_name == "evaluation"
+    # Two batches: prompt 100 + 200 = 300, completion 40 + 40 = 80
+    assert eval_stage.prompt_tokens == 300
+    assert eval_stage.completion_tokens == 80
+    assert eval_stage.call_count == 2

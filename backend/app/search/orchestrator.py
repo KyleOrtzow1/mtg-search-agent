@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from openai import AsyncOpenAI
@@ -13,6 +14,7 @@ from app.models.search_session import SearchSession as SearchSessionModel
 from app.schemas.card import Card, CardResult
 from app.schemas.filters import FilterState
 from app.schemas.search import EvalStats
+from app.schemas.usage import LoopUsage, ModelUsageSummary, SearchUsage, StageUsage
 from app.schemas.websocket import (
     CancelledMessage,
     DecisionMessage,
@@ -29,12 +31,85 @@ from app.schemas.websocket import (
 )
 from app.scryfall.client import ScryfallClient
 from app.scryfall.exceptions import ScryfallError
-from app.search.decision import SearchDecision, decide
+from app.search.decision import decide
 from app.search.evaluator import CardEvaluation, evaluate_batch
-from app.search.query_generator import GeneratedQuery, build_filter_prefix, generate_query
+from app.search.query_generator import build_filter_prefix, generate_query
 from app.search.stats import compute_stats
 
 logger = logging.getLogger(__name__)
+
+
+def _aggregate_eval_batches(batch_usages: list[StageUsage], model: str) -> StageUsage:
+    """Merge per-batch StageUsage objects into one evaluation stage total."""
+    prompt = sum(u.prompt_tokens for u in batch_usages)
+    completion = sum(u.completion_tokens for u in batch_usages)
+    cached = sum(u.cached_tokens for u in batch_usages)
+    return StageUsage(
+        stage_name="evaluation",
+        model=model,
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        total_tokens=prompt + completion,
+        cached_tokens=cached,
+        cost_usd=sum(u.cost_usd for u in batch_usages),
+        call_count=sum(u.call_count for u in batch_usages),
+    )
+
+
+def _build_loop_usage(
+    loop_number: int,
+    query_usage: StageUsage,
+    eval_usage: StageUsage,
+    decision_usage: StageUsage,
+) -> LoopUsage:
+    stages = [query_usage, eval_usage, decision_usage]
+    prompt = sum(s.prompt_tokens for s in stages)
+    completion = sum(s.completion_tokens for s in stages)
+    return LoopUsage(
+        loop_number=loop_number,
+        stages=stages,
+        total_prompt_tokens=prompt,
+        total_completion_tokens=completion,
+        total_tokens=prompt + completion,
+        total_cost_usd=sum(s.cost_usd for s in stages),
+    )
+
+
+def _build_search_usage(loop_usages: list[LoopUsage]) -> SearchUsage:
+    prompt = sum(lu.total_prompt_tokens for lu in loop_usages)
+    completion = sum(lu.total_completion_tokens for lu in loop_usages)
+
+    per_model: dict[str, ModelUsageSummary] = {}
+    for loop in loop_usages:
+        for stage in loop.stages:
+            m = per_model.setdefault(
+                stage.model,
+                ModelUsageSummary(
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    total_tokens=0,
+                    cached_tokens=0,
+                    cost_usd=0.0,
+                    call_count=0,
+                ),
+            )
+            per_model[stage.model] = ModelUsageSummary(
+                prompt_tokens=m.prompt_tokens + stage.prompt_tokens,
+                completion_tokens=m.completion_tokens + stage.completion_tokens,
+                total_tokens=m.total_tokens + stage.total_tokens,
+                cached_tokens=m.cached_tokens + stage.cached_tokens,
+                cost_usd=m.cost_usd + stage.cost_usd,
+                call_count=m.call_count + stage.call_count,
+            )
+
+    return SearchUsage(
+        loops=loop_usages,
+        total_prompt_tokens=prompt,
+        total_completion_tokens=completion,
+        total_tokens=prompt + completion,
+        total_cost_usd=sum(lu.total_cost_usd for lu in loop_usages),
+        per_model=per_model,
+    )
 
 
 class SearchOrchestrator:
@@ -67,6 +142,7 @@ class SearchOrchestrator:
         self._cache: dict[str, CardResult] = {}
         self._loops_completed: int = 0
         self._total_evaluated: int = 0
+        self._loop_usages: list[LoopUsage] = []
 
     async def run(self, user_query: str, filters: FilterState) -> list[CardResult]:
         """Run the search loop and return the final top-card list.
@@ -76,6 +152,7 @@ class SearchOrchestrator:
         """
         self._loops_completed = 0
         self._total_evaluated = 0
+        self._loop_usages = []
 
         session_row = SearchSessionModel(
             user_id=self._user_id,
@@ -99,11 +176,18 @@ class SearchOrchestrator:
             if self._cancel_event.is_set() and status == "completed":
                 status = "cancelled"
 
+            search_usage = _build_search_usage(self._loop_usages) if self._loop_usages else None
+
             session_row.status = status
             session_row.loops_completed = self._loops_completed
             session_row.total_cards_evaluated = self._total_evaluated
             session_row.top_cards = [c.model_dump() for c in top_cards]
             session_row.completed_at = datetime.now(UTC)
+            session_row.usage_stats = search_usage.model_dump() if search_usage else None
+            session_row.total_tokens = search_usage.total_tokens if search_usage else None
+            session_row.total_cost_usd = (
+                Decimal(str(search_usage.total_cost_usd)) if search_usage else None
+            )
 
             if self._cache:
                 self._db.add_all(
@@ -154,7 +238,7 @@ class SearchOrchestrator:
             await self._emit(LoopStartedMessage(iteration=loop_num))
 
             # --- Query generation ---
-            generated: GeneratedQuery = await generate_query(
+            generated, query_usage = await generate_query(
                 user_query=user_query,
                 filters=filters,
                 previous_queries=previous_queries,
@@ -204,11 +288,21 @@ class SearchOrchestrator:
 
             async def _run_batch(
                 batch: list[Card], _total: int = total_new
-            ) -> list[CardEvaluation]:
+            ) -> tuple[list[CardEvaluation], StageUsage]:
                 nonlocal evaluated_so_far
                 if self._cancel_event.is_set():
-                    return []
-                evs = await evaluate_batch(batch, user_query, self._openai, self._settings)
+                    return [], StageUsage(
+                        stage_name="evaluation",
+                        model=self._settings.evaluation_model,
+                        prompt_tokens=0,
+                        completion_tokens=0,
+                        total_tokens=0,
+                        cost_usd=0.0,
+                        call_count=0,
+                    )
+                evs, batch_usage = await evaluate_batch(
+                    batch, user_query, self._openai, self._settings
+                )
 
                 # Merge Card + CardEvaluation → CardResult and add to cache
                 card_map = {c.id: c for c in batch}
@@ -234,10 +328,13 @@ class SearchOrchestrator:
                         total_cards=_total,
                     )
                 )
-                return evs
+                return evs, batch_usage
 
             nested = await asyncio.gather(*[_run_batch(b) for b in batches])
-            all_evaluations: list[CardEvaluation] = [ev for evs in nested for ev in evs]
+            all_evaluations: list[CardEvaluation] = [ev for evs, _ in nested for ev in evs]
+            eval_usage = _aggregate_eval_batches(
+                [u for _, u in nested], self._settings.evaluation_model
+            )
 
             # --- Stats ---
             stats = compute_stats(
@@ -251,7 +348,7 @@ class SearchOrchestrator:
             self._loops_completed = loop_num
 
             # --- Stop/continue decision ---
-            decision: SearchDecision = await decide(
+            decision, decision_usage = await decide(
                 user_query=user_query,
                 stats=stats,
                 loop_number=loop_num - 1,
@@ -264,6 +361,10 @@ class SearchOrchestrator:
                     should_continue=decision.should_continue,
                     reasoning=decision.reasoning,
                 )
+            )
+
+            self._loop_usages.append(
+                _build_loop_usage(loop_num, query_usage, eval_usage, decision_usage)
             )
 
             prev_stats = stats

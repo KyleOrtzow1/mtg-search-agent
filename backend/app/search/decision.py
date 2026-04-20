@@ -4,7 +4,9 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from app.config import Settings
+from app.pricing import calculate_cost
 from app.schemas.search import EvalStats
+from app.schemas.usage import StageUsage
 
 logger = logging.getLogger(__name__)
 
@@ -133,16 +135,38 @@ async def decide(
     prev_stats: EvalStats | None,
     client: AsyncOpenAI,
     settings: Settings,
-) -> SearchDecision:
+) -> tuple[SearchDecision, StageUsage]:
     """Ask the LLM whether to continue the search loop."""
+    model = settings.query_generator_model
     response = await client.beta.chat.completions.parse(
-        model=settings.query_generator_model,
+        model=model,
         messages=[
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": _build_prompt(user_query, stats, loop_number, prev_stats)},
         ],
         response_format=SearchDecision,
     )
+
+    prompt_tokens = 0
+    completion_tokens = 0
+    cached_tokens = 0
+    if response.usage:
+        prompt_tokens = response.usage.prompt_tokens
+        completion_tokens = response.usage.completion_tokens
+        details = getattr(response.usage, "prompt_tokens_details", None)
+        cached_tokens = getattr(details, "cached_tokens", 0) or 0
+
+    stage_usage = StageUsage(
+        stage_name="decision",
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=prompt_tokens + completion_tokens,
+        cached_tokens=cached_tokens,
+        cost_usd=calculate_cost(model, prompt_tokens, completion_tokens, cached_tokens),
+        call_count=1,
+    )
+
     result = response.choices[0].message.parsed
     if result is None:
         logger.error("Decision LLM returned None, defaulting to stop")
@@ -150,5 +174,5 @@ async def decide(
             should_continue=False,
             reasoning="LLM returned an empty response",
             refinement_hints=[],
-        )
-    return result
+        ), stage_usage
+    return result, stage_usage
