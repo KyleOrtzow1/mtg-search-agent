@@ -122,6 +122,9 @@ class SearchOrchestrator:
                             toughness=cr.toughness,
                             loyalty=cr.loyalty,
                             image_uris=cr.image_uris.model_dump() if cr.image_uris else None,
+                            card_faces=(
+                                [f.model_dump() for f in cr.card_faces] if cr.card_faces else None
+                            ),
                             power_score=cr.power_score,
                             relevant=cr.relevant,
                             reasoning=cr.reasoning,
