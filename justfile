@@ -63,6 +63,13 @@ migrate:
 migration message:
     cd backend && uv run alembic revision --autogenerate -m "{{message}}"
 
+# Set up a new worktree: install deps, apply migrations, then start the full dev stack
+worktree-start:
+    just setup
+    docker compose up -d --wait db
+    just migrate
+    docker compose up --watch
+
 # Stop and remove containers and locally built images for this project
 clean:
     docker compose down --rmi local
