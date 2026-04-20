@@ -16,7 +16,7 @@ export default function CardTile({ card }: CardTileProps) {
 
 	return (
 		<div>
-			{imageUrl ? <img src={imageUrl} alt={displayName} width={200} /> : <p>{displayName}</p>}
+			{imageUrl && <img src={imageUrl} alt={displayName} width={200} />}
 			<p>{card.name}</p>
 			{isDualFace && (
 				<button type="button" onClick={() => setActiveFace((f) => (f === 0 ? 1 : 0))}>
