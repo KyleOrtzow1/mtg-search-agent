@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from openai import AsyncOpenAI
@@ -184,7 +185,9 @@ class SearchOrchestrator:
             session_row.completed_at = datetime.now(UTC)
             session_row.usage_stats = search_usage.model_dump() if search_usage else None
             session_row.total_tokens = search_usage.total_tokens if search_usage else None
-            session_row.total_cost_usd = search_usage.total_cost_usd if search_usage else None
+            session_row.total_cost_usd = (
+                Decimal(str(search_usage.total_cost_usd)) if search_usage else None
+            )
 
             if self._cache:
                 self._db.add_all(
