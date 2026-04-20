@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../api/client';
 import type { CardType, Color, FilterState, Format } from '../types/generated';
 import type { ColorFilterMode } from '../types/utils';
@@ -13,6 +13,7 @@ const DEFAULT_FILTER_STATE: FilterState = {
 
 export function useFilters() {
 	const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
+	const hasLoadedPrefs = useRef(false);
 
 	useEffect(() => {
 		apiClient
@@ -25,11 +26,20 @@ export function useFilters() {
 					cardTypes: prefs.cardTypes ?? [],
 					colorFilterMode: prefs.colorFilterMode ?? 'identity',
 				});
+				hasLoadedPrefs.current = true;
 			})
 			.catch(() => {
-				// keep defaults if preferences load fails
+				hasLoadedPrefs.current = true;
 			});
 	}, []);
+
+	useEffect(() => {
+		if (!hasLoadedPrefs.current) return;
+		const timer = setTimeout(() => {
+			apiClient.put('/api/preferences', filters).catch(() => {});
+		}, 500);
+		return () => clearTimeout(timer);
+	}, [filters]);
 
 	const setColor = useCallback((color: Color, checked: boolean) => {
 		setFilters((prev) => {
