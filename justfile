@@ -70,7 +70,6 @@ worktree-start:
     cd frontend && pnpm install
     just gen-types
     docker compose up -d --wait db
-    just migrate
     docker compose up --watch
 
 # Stop and remove containers and locally built images for this project
