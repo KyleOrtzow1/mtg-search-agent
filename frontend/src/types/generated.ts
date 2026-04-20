@@ -370,3 +370,21 @@ export interface SearchUsage {
     [k: string]: ModelUsageSummary;
   };
 }
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "WindowUsage".
+ */
+export interface WindowUsage {
+  total_tokens: number;
+  total_cost_usd: number;
+}
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "UsageSummary".
+ */
+export interface UsageSummary {
+  all_time: WindowUsage;
+  last_30_days: WindowUsage;
+  last_7_days: WindowUsage;
+  last_24_hours: WindowUsage;
+}
