@@ -34,7 +34,7 @@ from app.schemas.card import Card, CardResult, ImageUris  # noqa: E402
 from app.schemas.filters import CardType, Color, FilterState, Format  # noqa: E402
 from app.schemas.history import SearchResultItem, SearchSessionSummary  # noqa: E402
 from app.schemas.search import EvalStats, SearchSession  # noqa: E402
-from app.schemas.usage import LoopUsage, ModelUsageSummary, SearchUsage, StageUsage  # noqa: E402
+from app.schemas.usage import LoopUsage, ModelUsageSummary, SearchUsage, StageUsage, UsageSummary, WindowUsage  # noqa: E402
 from app.schemas.websocket import (  # noqa: E402
     CancelMessage,
     ClientMessage,
@@ -69,6 +69,8 @@ TOP_LEVEL_TYPES: dict[str, type] = {
     "LoopUsage": LoopUsage,
     "ModelUsageSummary": ModelUsageSummary,
     "SearchUsage": SearchUsage,
+    "WindowUsage": WindowUsage,
+    "UsageSummary": UsageSummary,
 }
 
 BANNER = """\

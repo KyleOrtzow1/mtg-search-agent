@@ -39,3 +39,15 @@ class SearchUsage(BaseModel):
     total_tokens: int
     total_cost_usd: float
     per_model: dict[str, ModelUsageSummary]
+
+
+class WindowUsage(BaseModel):
+    total_tokens: int
+    total_cost_usd: float
+
+
+class UsageSummary(BaseModel):
+    all_time: WindowUsage
+    last_30_days: WindowUsage
+    last_7_days: WindowUsage
+    last_24_hours: WindowUsage
