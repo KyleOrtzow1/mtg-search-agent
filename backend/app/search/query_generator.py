@@ -331,6 +331,7 @@ async def generate_query(
         messages.append(msg)  # MUST append before tool results
 
         if resp.choices[0].finish_reason != "tool_calls":
+            messages.pop()
             break
 
         # Fan out all parallel tag_search calls concurrently
