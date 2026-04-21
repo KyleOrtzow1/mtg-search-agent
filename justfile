@@ -7,7 +7,7 @@ set dotenv-load
 # Host-side DATABASE_URL for recipes that talk to the local dev Postgres
 # (docker compose overrides this for in-container services via its `environment:` block).
 # Prefer an explicit DATABASE_URL from .env; otherwise synthesize from DB_USER/DB_PASSWORD.
-export DATABASE_URL := env_var_or_default("DATABASE_URL", "postgresql+asyncpg://" + env_var_or_default("DB_USER", "mtg_search") + ":" + env_var_or_default("DB_PASSWORD", "changeme") + "@localhost:5432/mtg_search")
+export DATABASE_URL := env_var_or_default("DATABASE_URL", "postgresql+asyncpg://" + env_var_or_default("DB_USER", "mtg_search") + ":" + env_var_or_default("DB_PASSWORD", "changeme") + "@localhost:" + env_var_or_default("DB_PORT", "5432") + "/mtg_search")
 
 default:
     @just --list
@@ -21,14 +21,29 @@ setup:
 
 # Start the full stack with Docker Watch (auto-syncs source changes into containers)
 dev:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fp() { python3 -c "import socket,sys; p=int(sys.argv[1]); t=socket.socket(); r=t.connect_ex(('localhost',p)); t.close(); s=socket.socket(); s.bind(('',0 if r==0 else p)); n=s.getsockname()[1]; s.close(); print(n)" "$1"; }
+    export DB_PORT=$(fp 5432) BACKEND_PORT=$(fp 8000) FRONTEND_PORT=$(fp 3000)
+    echo "Using ports: db=$DB_PORT  backend=$BACKEND_PORT  frontend=$FRONTEND_PORT"
     docker compose up --watch
 
 # Start backend only with watch
 dev-backend:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fp() { python3 -c "import socket,sys; p=int(sys.argv[1]); t=socket.socket(); r=t.connect_ex(('localhost',p)); t.close(); s=socket.socket(); s.bind(('',0 if r==0 else p)); n=s.getsockname()[1]; s.close(); print(n)" "$1"; }
+    export DB_PORT=$(fp 5432) BACKEND_PORT=$(fp 8000) FRONTEND_PORT=$(fp 3000)
+    echo "Using ports: db=$DB_PORT  backend=$BACKEND_PORT  frontend=$FRONTEND_PORT"
     docker compose up --watch backend
 
 # Start frontend only with watch
 dev-frontend:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fp() { python3 -c "import socket,sys; p=int(sys.argv[1]); t=socket.socket(); r=t.connect_ex(('localhost',p)); t.close(); s=socket.socket(); s.bind(('',0 if r==0 else p)); n=s.getsockname()[1]; s.close(); print(n)" "$1"; }
+    export DB_PORT=$(fp 5432) BACKEND_PORT=$(fp 8000) FRONTEND_PORT=$(fp 3000)
+    echo "Using ports: db=$DB_PORT  backend=$BACKEND_PORT  frontend=$FRONTEND_PORT"
     docker compose up --watch frontend
 
 # Run all linters (non-mutating)
@@ -66,6 +81,11 @@ migration message:
 # Set up a new worktree: install deps, apply migrations, then start the full dev stack
 # Skips pre-commit install — core.hooksPath is already configured from the main worktree
 worktree-start:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fp() { python3 -c "import socket,sys; p=int(sys.argv[1]); t=socket.socket(); r=t.connect_ex(('localhost',p)); t.close(); s=socket.socket(); s.bind(('',0 if r==0 else p)); n=s.getsockname()[1]; s.close(); print(n)" "$1"; }
+    export DB_PORT=$(fp 5432) BACKEND_PORT=$(fp 8000) FRONTEND_PORT=$(fp 3000)
+    echo "Using ports: db=$DB_PORT  backend=$BACKEND_PORT  frontend=$FRONTEND_PORT"
     cd backend && uv sync
     cd frontend && pnpm install
     just gen-types
