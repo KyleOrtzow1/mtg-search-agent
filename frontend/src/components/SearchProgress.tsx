@@ -1,5 +1,4 @@
 import type { SearchState } from '../hooks/useSearch';
-import StatsDisplay from './StatsDisplay';
 import StatePanel from './ui/StatePanel';
 import StatusChip from './ui/StatusChip';
 import { cx } from './ui/cx';
@@ -52,7 +51,6 @@ export default function SearchProgress({
 	currentLoop,
 	currentQuery,
 	evalProgress,
-	stats,
 	error,
 }: SearchProgressProps) {
 	const meta = statusMeta[status];
@@ -135,14 +133,6 @@ export default function SearchProgress({
 				<StatePanel compact title="Search error" variant="error">
 					{error}
 				</StatePanel>
-			)}
-			{stats && (
-				<div className="grid gap-3">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-on-surface-variant">
-						Evaluation summary
-					</p>
-					<StatsDisplay stats={stats} />
-				</div>
 			)}
 		</section>
 	);

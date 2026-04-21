@@ -4,8 +4,8 @@ import CardGrid from '../components/CardGrid';
 import FilterPanel from '../components/FilterPanel';
 import SearchBar from '../components/SearchBar';
 import SearchProgress from '../components/SearchProgress';
+import StatsDisplay from '../components/StatsDisplay';
 import Panel from '../components/ui/Panel';
-import StatePanel from '../components/ui/StatePanel';
 import { cx } from '../components/ui/cx';
 import { useFilters } from '../hooks/useFilters';
 import { useSearch } from '../hooks/useSearch';
@@ -56,6 +56,9 @@ export default function SearchPage() {
 	const isSearching = search.status === 'connecting' || search.status === 'searching';
 	const activeFilterCount = countActiveFilters(filters);
 	const filterSummary = formatFilterSummary(filters);
+	const showSearchSurfaces = search.status !== 'idle';
+	const progressStatus = search.status === 'idle' ? null : search.status;
+	const showLoadingResults = isSearching && search.cards.length === 0;
 
 	function handleSubmit(query: string) {
 		search.startSearch(query, filters);
@@ -132,9 +135,9 @@ export default function SearchPage() {
 							</div>
 						)}
 					</div>
-					{search.status !== 'idle' && (
+					{progressStatus && (
 						<SearchProgress
-							status={search.status}
+							status={progressStatus}
 							submittedQuery={search.submittedQuery}
 							currentLoop={search.currentLoop}
 							currentQuery={search.currentQuery}
@@ -145,13 +148,34 @@ export default function SearchPage() {
 					)}
 				</div>
 			</Panel>
-			{search.status === 'complete' && search.topCards.length > 0 && (
-				<CardGrid cards={search.topCards} />
-			)}
-			{search.status === 'complete' && search.topCards.length === 0 && (
-				<StatePanel title="No matches returned" variant="empty">
-					Try broadening the query or relaxing one of the filters.
-				</StatePanel>
+			{showSearchSurfaces && (
+				<div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+					<div className="min-w-0">
+						<CardGrid
+							animateFilteredResults
+							cards={search.cards}
+							emptyDescription={
+								search.status === 'complete'
+									? 'Try broadening the query or relaxing one of the filters.'
+									: 'Cards will appear here as soon as Scryfall returns them.'
+							}
+							emptyTitle={
+								search.status === 'complete' ? 'No matches returned' : 'Awaiting card results'
+							}
+							label="Search results"
+							loading={showLoadingResults}
+							loadingTitle="Loading live results"
+						/>
+					</div>
+
+					<div className="xl:sticky xl:top-6">
+						<StatsDisplay
+							loading={isSearching && !search.stats}
+							stats={search.stats}
+							title="Deck statistics"
+						/>
+					</div>
+				</div>
 			)}
 		</div>
 	);
