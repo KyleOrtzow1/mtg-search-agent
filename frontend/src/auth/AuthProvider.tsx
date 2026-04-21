@@ -11,6 +11,7 @@ interface User {
 interface AuthContextValue {
 	user: User | null;
 	token: string | null;
+	isRestoringSession: boolean;
 	login: (code: string) => Promise<void>;
 	logout: () => void;
 }
@@ -32,35 +33,70 @@ interface MeResponse {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
 	const [user, setUser] = useState<User | null>(null);
 	const [token, setToken] = useState<string | null>(() => localStorage.getItem('auth_token'));
+	const [isRestoringSession, setIsRestoringSession] = useState(() =>
+		Boolean(localStorage.getItem('auth_token'))
+	);
 
 	useEffect(() => {
-		if (!token) return;
+		if (!token) {
+			setIsRestoringSession(false);
+			return;
+		}
+
+		if (user) {
+			setIsRestoringSession(false);
+			return;
+		}
+
+		let isCancelled = false;
+		setIsRestoringSession(true);
 		apiClient
 			.get<MeResponse>('/api/auth/me')
-			.then((me) => setUser(me))
+			.then((me) => {
+				if (isCancelled) return;
+				setUser(me);
+			})
 			.catch(() => {
+				if (isCancelled) return;
 				localStorage.removeItem('auth_token');
 				setToken(null);
+				setUser(null);
+			})
+			.finally(() => {
+				if (isCancelled) return;
+				setIsRestoringSession(false);
 			});
-	}, [token]);
+
+		return () => {
+			isCancelled = true;
+		};
+	}, [token, user]);
 
 	const login = useCallback(async (code: string) => {
-		const res = await apiClient.post<GoogleCallbackResponse>('/api/auth/google/callback', {
-			code,
-		});
-		localStorage.setItem('auth_token', res.access_token);
-		setToken(res.access_token);
-		setUser(res.user);
+		setIsRestoringSession(true);
+		try {
+			const res = await apiClient.post<GoogleCallbackResponse>('/api/auth/google/callback', {
+				code,
+			});
+			localStorage.setItem('auth_token', res.access_token);
+			setToken(res.access_token);
+			setUser(res.user);
+		} finally {
+			setIsRestoringSession(false);
+		}
 	}, []);
 
 	const logout = useCallback(() => {
 		localStorage.removeItem('auth_token');
 		setToken(null);
 		setUser(null);
+		setIsRestoringSession(false);
 	}, []);
 
 	return (
-		<AuthContext.Provider value={{ user, token, login, logout }}>{children}</AuthContext.Provider>
+		<AuthContext.Provider value={{ user, token, isRestoringSession, login, logout }}>
+			{children}
+		</AuthContext.Provider>
 	);
 }
 

@@ -24,13 +24,27 @@ declare global {
 }
 
 export default function LoginPage() {
-	const { user, login } = useAuth();
+	const { user, login, isRestoringSession } = useAuth();
 	const navigate = useNavigate();
 	const [authError, setAuthError] = useState<string | null>(null);
 
 	useEffect(() => {
-		if (user) navigate('/');
+		if (user) navigate('/', { replace: true });
 	}, [user, navigate]);
+
+	if (isRestoringSession) {
+		return (
+			<div className="mx-auto grid max-w-xl gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
+				<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
+					Restoring session
+				</p>
+				<h2>Checking your saved sign-in</h2>
+				<p className="text-sm text-on-surface-variant">
+					Hang tight while we reconnect you to the MTG Arcane AI Search workspace.
+				</p>
+			</div>
+		);
+	}
 
 	function handleSignIn() {
 		setAuthError(null);

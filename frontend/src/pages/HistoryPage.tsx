@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import CardGrid from '../components/CardGrid';
+import PageHeader from '../components/PageHeader';
 import Button from '../components/ui/Button';
 import Panel from '../components/ui/Panel';
 import SectionHeader from '../components/ui/SectionHeader';
@@ -102,28 +103,31 @@ export default function HistoryPage() {
 			.finally(() => setLoadingCards(false));
 	}
 
-	if (loadingHistory && sessions.length === 0) {
-		return (
-			<StatePanel title="Loading history" variant="loading">
-				Fetching previous searches.
-			</StatePanel>
-		);
-	}
-
 	return (
 		<div className="grid gap-6">
+			<PageHeader
+				eyebrow="History"
+				title="Search history"
+				description="Review previous searches, reopen their card pools, and continue learning from past runs."
+			/>
+
 			<Panel as="section" className="grid gap-4">
 				<SectionHeader
 					description="Review previous searches and reopen their evaluated cards."
-					title="Search History"
+					title="Recent sessions"
 					titleAs="h2"
 				/>
+				{loadingHistory && sessions.length === 0 && (
+					<StatePanel title="Loading history" variant="loading">
+						Fetching previous searches.
+					</StatePanel>
+				)}
 				{historyError && (
 					<StatePanel title="Unable to load history" variant="error">
 						{historyError}
 					</StatePanel>
 				)}
-				{sessions.length === 0 && !historyError && (
+				{!loadingHistory && sessions.length === 0 && !historyError && (
 					<StatePanel title="No searches yet" variant="empty">
 						Run a search to populate your history.
 					</StatePanel>

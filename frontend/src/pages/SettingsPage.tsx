@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
+import PageHeader from '../components/PageHeader';
 import Button from '../components/ui/Button';
 import Panel from '../components/ui/Panel';
 import SectionHeader from '../components/ui/SectionHeader';
@@ -46,10 +47,10 @@ export default function SettingsPage() {
 
 	return (
 		<div className="grid gap-6">
-			<SectionHeader
-				description="Account details and usage summary."
+			<PageHeader
+				eyebrow="Settings"
 				title="Settings"
-				titleAs="h1"
+				description="Review your account details, usage totals, and sign-out controls."
 			/>
 
 			<Panel as="section" className="grid gap-4" padding="lg">
