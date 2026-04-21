@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import PageHeader from '../components/PageHeader';
+import Button from '../components/ui/Button';
+import Panel from '../components/ui/Panel';
+import SectionHeader from '../components/ui/SectionHeader';
+import StatePanel from '../components/ui/StatePanel';
 import type { UsageSummary } from '../types/generated';
 
 const ZERO_WINDOW = { total_tokens: 0, total_cost_usd: 0 };
@@ -49,23 +53,31 @@ export default function SettingsPage() {
 				description="Review your account details, usage totals, and sign-out controls."
 			/>
 
-			<section className="grid gap-4 rounded-xl bg-surface-container-high p-6 shadow-ambient">
-				<h2>Account</h2>
+			<Panel as="section" className="grid gap-4" padding="lg">
+				<SectionHeader title="Account" titleAs="h2" />
 				<p>
 					<strong>Name:</strong> {user?.name}
 				</p>
 				<p>
 					<strong>Email:</strong> {user?.email}
 				</p>
-				<button type="button" onClick={logout}>
+				<Button className="w-fit" type="button" onClick={logout}>
 					Sign out
-				</button>
-			</section>
+				</Button>
+			</Panel>
 
-			<section className="grid gap-4 rounded-xl bg-surface-container-high p-6 shadow-ambient">
-				<h2>Usage</h2>
-				{loading && <p>Loading...</p>}
-				{error && <p>{error}</p>}
+			<Panel as="section" className="grid gap-4" padding="lg">
+				<SectionHeader title="Usage" titleAs="h2" />
+				{loading && (
+					<StatePanel title="Loading usage" variant="loading">
+						Fetching usage summary.
+					</StatePanel>
+				)}
+				{error && (
+					<StatePanel title="Unable to load usage" variant="error">
+						{error}
+					</StatePanel>
+				)}
 				{!loading && !error && (
 					<table>
 						<thead>
@@ -86,7 +98,7 @@ export default function SettingsPage() {
 						</tbody>
 					</table>
 				)}
-			</section>
+			</Panel>
 		</div>
 	);
 }

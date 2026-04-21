@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import Button from './ui/Button';
+import Input from './ui/Input';
+import Panel from './ui/Panel';
 
 interface SearchBarProps {
 	onSubmit: (query: string) => void;
@@ -15,11 +18,12 @@ export default function SearchBar({ onSubmit, onCancel, disabled }: SearchBarPro
 	}
 
 	return (
-		<form
+		<Panel
+			as="form"
 			onSubmit={handleSubmit}
-			className="grid gap-3 rounded-xl bg-surface-container-low p-4 shadow-ambient sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end"
+			className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end"
 		>
-			<input
+			<Input
 				className="sm:min-w-0"
 				type="text"
 				value={query}
@@ -27,18 +31,19 @@ export default function SearchBar({ onSubmit, onCancel, disabled }: SearchBarPro
 				placeholder="Describe the cards you're looking for..."
 				disabled={disabled}
 			/>
-			<button
-				className="whitespace-nowrap border-none bg-primary text-on-primary"
+			<Button
+				className="whitespace-nowrap"
 				type="submit"
+				variant="primary"
 				disabled={disabled || !query.trim()}
 			>
 				Search
-			</button>
+			</Button>
 			{disabled && (
-				<button className="whitespace-nowrap" type="button" onClick={onCancel}>
+				<Button className="whitespace-nowrap" type="button" onClick={onCancel}>
 					Cancel
-				</button>
+				</Button>
 			)}
-		</form>
+		</Panel>
 	);
 }

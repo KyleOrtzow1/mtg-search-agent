@@ -1,5 +1,9 @@
 import type { CardType, Color, FilterState, Format } from '../types/generated';
 import type { ColorFilterMode } from '../types/utils';
+import Input from './ui/Input';
+import Panel from './ui/Panel';
+import Select from './ui/Select';
+import ToggleChip from './ui/ToggleChip';
 
 const COLORS: Color[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 const FORMATS: Format[] = [
@@ -20,6 +24,10 @@ const CARD_TYPES: CardType[] = [
 	'Planeswalker',
 	'Land',
 ];
+
+const COLOR_MODE_SELECT_ID = 'color-filter-mode';
+const FORMAT_SELECT_ID = 'format-filter';
+const MAX_CMC_INPUT_ID = 'max-cmc-filter';
 
 interface FilterPanelProps {
 	filters: FilterState;
@@ -44,27 +52,24 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 	}
 
 	return (
-		<div className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
+		<Panel className="grid gap-4">
 			<fieldset className="grid gap-4">
 				<legend>Colors</legend>
 				<div className="flex flex-wrap gap-3">
 					{COLORS.map((color) => (
-						<label
+						<ToggleChip
 							key={color}
-							className="rounded-full bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant"
+							selected={(filters.colors ?? []).includes(color)}
+							onClick={() => toggleColor(color)}
 						>
-							<input
-								type="checkbox"
-								checked={(filters.colors ?? []).includes(color)}
-								onChange={() => toggleColor(color)}
-							/>
 							{color}
-						</label>
+						</ToggleChip>
 					))}
 				</div>
-				<label className="max-w-xs text-sm text-on-surface-variant">
-					Mode:{' '}
-					<select
+				<div className="grid max-w-xs gap-2 text-sm text-on-surface-variant">
+					<label htmlFor={COLOR_MODE_SELECT_ID}>Mode</label>
+					<Select
+						id={COLOR_MODE_SELECT_ID}
 						value={filters.colorFilterMode ?? 'identity'}
 						onChange={(e) =>
 							onChange({ ...filters, colorFilterMode: e.target.value as ColorFilterMode })
@@ -72,13 +77,14 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 					>
 						<option value="identity">Color Identity</option>
 						<option value="color">Color</option>
-					</select>
-				</label>
+					</Select>
+				</div>
 			</fieldset>
 
-			<label className="max-w-xs text-sm text-on-surface-variant">
-				Format:{' '}
-				<select
+			<div className="grid max-w-xs gap-2 text-sm text-on-surface-variant">
+				<label htmlFor={FORMAT_SELECT_ID}>Format</label>
+				<Select
+					id={FORMAT_SELECT_ID}
 					value={filters.format ?? ''}
 					onChange={(e) => onChange({ ...filters, format: (e.target.value as Format) || null })}
 				>
@@ -88,12 +94,13 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 							{f}
 						</option>
 					))}
-				</select>
-			</label>
+				</Select>
+			</div>
 
-			<label className="max-w-xs text-sm text-on-surface-variant">
-				Max CMC:{' '}
-				<input
+			<div className="grid max-w-xs gap-2 text-sm text-on-surface-variant">
+				<label htmlFor={MAX_CMC_INPUT_ID}>Max CMC</label>
+				<Input
+					id={MAX_CMC_INPUT_ID}
 					type="number"
 					min={0}
 					value={filters.maxCmc ?? ''}
@@ -104,26 +111,22 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 						})
 					}
 				/>
-			</label>
+			</div>
 
 			<fieldset className="grid gap-4">
 				<legend>Card Types</legend>
 				<div className="flex flex-wrap gap-3">
 					{CARD_TYPES.map((cardType) => (
-						<label
+						<ToggleChip
 							key={cardType}
-							className="rounded-full bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant"
+							selected={(filters.cardTypes ?? []).includes(cardType)}
+							onClick={() => toggleCardType(cardType)}
 						>
-							<input
-								type="checkbox"
-								checked={(filters.cardTypes ?? []).includes(cardType)}
-								onChange={() => toggleCardType(cardType)}
-							/>
 							{cardType}
-						</label>
+						</ToggleChip>
 					))}
 				</div>
 			</fieldset>
-		</div>
+		</Panel>
 	);
 }

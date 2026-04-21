@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
+import Button from './ui/Button';
 
 const NAV_ITEMS: ReadonlyArray<{ to: string; label: string; end?: boolean }> = [
 	{ to: '/', label: 'Search', end: true },
@@ -48,14 +49,14 @@ export default function AuthenticatedAppShell() {
 						</div>
 					</div>
 
-					<button
+					<Button
 						aria-label="Sign out of workspace"
 						className="whitespace-nowrap"
 						type="button"
 						onClick={logout}
 					>
 						Sign out
-					</button>
+					</Button>
 				</div>
 			</header>
 

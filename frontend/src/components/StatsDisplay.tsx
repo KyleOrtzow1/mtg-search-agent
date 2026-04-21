@@ -1,4 +1,5 @@
 import type { EvalStats } from '../types/generated';
+import StatBlock from './ui/StatBlock';
 
 interface StatsDisplayProps {
 	stats: EvalStats;
@@ -41,15 +42,12 @@ export default function StatsDisplay({ stats }: StatsDisplayProps) {
 	return (
 		<dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
 			{items.map((item) => (
-				<div
+				<StatBlock
 					key={item.label}
-					className={`rounded-xl bg-surface-container-high p-4 ${item.fullWidth ? 'sm:col-span-2 xl:col-span-3' : ''}`}
-				>
-					<dt className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
-						{item.label}
-					</dt>
-					<dd className="mt-2 text-sm leading-6 text-on-surface">{item.value}</dd>
-				</div>
+					className={item.fullWidth ? 'sm:col-span-2 xl:col-span-3' : undefined}
+					label={item.label}
+					value={item.value}
+				/>
 			))}
 		</dl>
 	);
