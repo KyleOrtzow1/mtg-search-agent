@@ -7,6 +7,7 @@ export type SearchStatus = 'idle' | 'connecting' | 'searching' | 'complete' | 'c
 
 export interface SearchState {
 	status: SearchStatus;
+	submittedQuery: string | null;
 	currentLoop: number;
 	currentQuery: string | null;
 	evalProgress: { evaluated: number; total: number } | null;
@@ -17,6 +18,7 @@ export interface SearchState {
 
 const INITIAL_STATE: SearchState = {
 	status: 'idle',
+	submittedQuery: null,
 	currentLoop: 0,
 	currentQuery: null,
 	evalProgress: null,
@@ -34,7 +36,7 @@ export function useSearch(token: string | null) {
 			if (!token) return;
 
 			wsRef.current?.close();
-			setState({ ...INITIAL_STATE, status: 'connecting' });
+			setState({ ...INITIAL_STATE, status: 'connecting', submittedQuery: query });
 
 			const ws = createSearchWebSocket(token);
 			wsRef.current = ws;

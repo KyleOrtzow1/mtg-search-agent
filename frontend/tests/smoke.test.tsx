@@ -75,7 +75,7 @@ describe('App routing', () => {
 	});
 
 	it.each([
-		['/', 'Search workspace', 'Search'],
+		['/', 'Find cards', 'Search'],
 		['/history', 'Search history', 'History'],
 		['/settings', 'Settings', 'Settings'],
 	])('renders %s inside the authenticated shell', async (path, heading, activeLink) => {
