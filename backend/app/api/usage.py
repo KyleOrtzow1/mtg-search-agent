@@ -28,8 +28,7 @@ async def get_usage_summary(
         SearchSessionModel.status == "completed",
     )
 
-    def _window_tokens(cutoff: datetime | None):
-        col = SearchSessionModel.total_tokens
+    def _window_sum(col, cutoff: datetime | None):
         if cutoff is None:
             return func.coalesce(func.sum(col), 0)
         return func.coalesce(
@@ -37,31 +36,29 @@ async def get_usage_summary(
             0,
         )
 
-    def _window_cost(cutoff: datetime | None):
-        col = SearchSessionModel.total_cost_usd
-        if cutoff is None:
-            return func.coalesce(func.sum(col), 0)
-        return func.coalesce(
-            func.sum(case((SearchSessionModel.created_at >= cutoff, col), else_=0)),
-            0,
-        )
+    tokens = SearchSessionModel.total_tokens
+    cost = SearchSessionModel.total_cost_usd
 
     q = select(
-        _window_tokens(None).label("all_tokens"),
-        _window_cost(None).label("all_cost"),
-        _window_tokens(cutoff_30d).label("tokens_30d"),
-        _window_cost(cutoff_30d).label("cost_30d"),
-        _window_tokens(cutoff_7d).label("tokens_7d"),
-        _window_cost(cutoff_7d).label("cost_7d"),
-        _window_tokens(cutoff_24h).label("tokens_24h"),
-        _window_cost(cutoff_24h).label("cost_24h"),
+        _window_sum(tokens, None).label("all_tokens"),
+        _window_sum(cost, None).label("all_cost"),
+        _window_sum(tokens, cutoff_30d).label("tokens_30d"),
+        _window_sum(cost, cutoff_30d).label("cost_30d"),
+        _window_sum(tokens, cutoff_7d).label("tokens_7d"),
+        _window_sum(cost, cutoff_7d).label("cost_7d"),
+        _window_sum(tokens, cutoff_24h).label("tokens_24h"),
+        _window_sum(cost, cutoff_24h).label("cost_24h"),
     ).where(*base)
 
     row = (await db.execute(q)).one()
 
     return UsageSummary(
-        all_time=WindowUsage(total_tokens=row.all_tokens, total_cost_usd=float(row.all_cost)),
-        last_30_days=WindowUsage(total_tokens=row.tokens_30d, total_cost_usd=float(row.cost_30d)),
-        last_7_days=WindowUsage(total_tokens=row.tokens_7d, total_cost_usd=float(row.cost_7d)),
-        last_24_hours=WindowUsage(total_tokens=row.tokens_24h, total_cost_usd=float(row.cost_24h)),
+        all_time=WindowUsage(total_tokens=int(row.all_tokens), total_cost_usd=float(row.all_cost)),
+        last_30_days=WindowUsage(
+            total_tokens=int(row.tokens_30d), total_cost_usd=float(row.cost_30d)
+        ),
+        last_7_days=WindowUsage(total_tokens=int(row.tokens_7d), total_cost_usd=float(row.cost_7d)),
+        last_24_hours=WindowUsage(
+            total_tokens=int(row.tokens_24h), total_cost_usd=float(row.cost_24h)
+        ),
     )

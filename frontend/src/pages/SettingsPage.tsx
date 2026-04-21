@@ -22,19 +22,22 @@ function formatTokens(value: number): string {
 export default function SettingsPage() {
 	const { user, logout } = useAuth();
 	const [summary, setSummary] = useState<UsageSummary>(ZERO_SUMMARY);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
 		apiClient
 			.get<UsageSummary>('/api/usage/summary')
 			.then(setSummary)
-			.catch(() => {});
+			.catch(() => setError('Failed to load usage data.'))
+			.finally(() => setLoading(false));
 	}, []);
 
-	const rows: Array<{ label: string; window: UsageSummary[keyof UsageSummary] }> = [
-		{ label: 'All time', window: summary.all_time },
-		{ label: 'Last 30 days', window: summary.last_30_days },
-		{ label: 'Last 7 days', window: summary.last_7_days },
-		{ label: 'Last 24 hours', window: summary.last_24_hours },
+	const rows: Array<{ label: string; win: UsageSummary[keyof UsageSummary] }> = [
+		{ label: 'All time', win: summary.all_time },
+		{ label: 'Last 30 days', win: summary.last_30_days },
+		{ label: 'Last 7 days', win: summary.last_7_days },
+		{ label: 'Last 24 hours', win: summary.last_24_hours },
 	];
 
 	return (
@@ -56,24 +59,28 @@ export default function SettingsPage() {
 
 			<section>
 				<h2>Usage</h2>
-				<table>
-					<thead>
-						<tr>
-							<th>Period</th>
-							<th>Tokens</th>
-							<th>Cost</th>
-						</tr>
-					</thead>
-					<tbody>
-						{rows.map(({ label, window }) => (
-							<tr key={label}>
-								<td>{label}</td>
-								<td>{formatTokens(window.total_tokens)}</td>
-								<td>{formatCost(window.total_cost_usd)}</td>
+				{loading && <p>Loading...</p>}
+				{error && <p>{error}</p>}
+				{!loading && !error && (
+					<table>
+						<thead>
+							<tr>
+								<th>Period</th>
+								<th>Tokens</th>
+								<th>Cost</th>
 							</tr>
-						))}
-					</tbody>
-				</table>
+						</thead>
+						<tbody>
+							{rows.map(({ label, win }) => (
+								<tr key={label}>
+									<td>{label}</td>
+									<td>{formatTokens(win.total_tokens)}</td>
+									<td>{formatCost(win.total_cost_usd)}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				)}
 			</section>
 		</div>
 	);
