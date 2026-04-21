@@ -34,14 +34,20 @@ export default function LoginPage() {
 
 	if (isRestoringSession) {
 		return (
-			<div className="mx-auto grid max-w-xl gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
-				<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
-					Restoring session
-				</p>
-				<h2>Checking your saved sign-in</h2>
-				<p className="text-sm text-on-surface-variant">
-					Hang tight while we reconnect you to the MTG Arcane AI Search workspace.
-				</p>
+			<div className="mx-auto grid min-h-[70vh] max-w-md place-items-center">
+				<Panel className="grid w-full gap-4 rounded-[1.75rem]" padding="lg">
+					<div className="flex justify-start">
+						<span className="inline-flex rounded-full bg-surface-container-high px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-secondary">
+							MTG Arcane AI Search
+						</span>
+					</div>
+					<SectionHeader
+						description="Hang tight while we reconnect you to the MTG Arcane AI Search workspace."
+						eyebrow="Restoring session"
+						title="Checking your saved sign-in"
+						titleAs="h1"
+					/>
+				</Panel>
 			</div>
 		);
 	}
@@ -79,27 +85,34 @@ export default function LoginPage() {
 	}
 
 	return (
-		<Panel className="mx-auto grid max-w-xl gap-4" padding="lg">
-			<SectionHeader
-				description="Use your Google account to access the MTG Arcane AI Search workspace."
-				eyebrow="Closed beta"
-				title="Sign in"
-				titleAs="h2"
-			/>
-			<Button
-				className="w-full"
-				type="button"
-				id="google-signin-btn"
-				onClick={handleSignIn}
-				variant="primary"
-			>
-				Sign in with Google
-			</Button>
-			{authError && (
-				<StatePanel compact title="Unable to sign in" variant="error">
-					{authError}
-				</StatePanel>
-			)}
-		</Panel>
+		<div className="mx-auto grid min-h-[70vh] max-w-md place-items-center">
+			<Panel className="grid w-full gap-6 rounded-[1.75rem]" padding="lg">
+				<div className="flex justify-start">
+					<span className="inline-flex rounded-full bg-surface-container-high px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-secondary">
+						MTG Arcane AI Search
+					</span>
+				</div>
+				<SectionHeader
+					description="Use your Google account to access the MTG Arcane AI Search workspace."
+					eyebrow="Closed beta"
+					title="Sign in"
+					titleAs="h1"
+				/>
+				<Button
+					className="w-full"
+					type="button"
+					id="google-signin-btn"
+					onClick={handleSignIn}
+					variant="primary"
+				>
+					Sign in with Google
+				</Button>
+				{authError && (
+					<StatePanel compact title="Unable to sign in" variant="error">
+						{authError}
+					</StatePanel>
+				)}
+			</Panel>
+		</div>
 	);
 }

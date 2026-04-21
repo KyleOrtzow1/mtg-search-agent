@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
+import UserAvatar from './UserAvatar';
 import Button from './ui/Button';
 
 const NAV_ITEMS: ReadonlyArray<{ to: string; label: string; end?: boolean }> = [
@@ -19,7 +20,8 @@ function navLinkClassName(isActive: boolean): string {
 
 export default function AuthenticatedAppShell() {
 	const { user, logout } = useAuth();
-	const userInitial = user?.name.trim().charAt(0).toUpperCase() ?? 'A';
+	const userName = user?.name.trim() || 'Arcane user';
+	const userEmail = user?.email ?? 'Signed in';
 
 	return (
 		<div className="mx-auto flex min-h-full max-w-7xl flex-col gap-6">
@@ -40,12 +42,10 @@ export default function AuthenticatedAppShell() {
 
 				<div className="flex flex-wrap items-center gap-3 sm:justify-end">
 					<div className="flex items-center gap-3 rounded-2xl bg-surface-container-high px-3 py-2.5">
-						<div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-sm font-bold text-on-primary">
-							{userInitial}
-						</div>
+						<UserAvatar name={userName} />
 						<div className="min-w-0">
-							<p className="truncate text-sm font-semibold text-on-surface">{user?.name}</p>
-							<p className="truncate text-xs text-on-surface-variant">{user?.email}</p>
+							<p className="truncate text-sm font-semibold text-on-surface">{userName}</p>
+							<p className="truncate text-xs text-on-surface-variant">{userEmail}</p>
 						</div>
 					</div>
 

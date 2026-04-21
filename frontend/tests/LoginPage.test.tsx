@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import LoginPage from '../src/auth/LoginPage';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../src/auth/AuthProvider';
+import LoginPage from '../src/auth/LoginPage';
 
 beforeEach(() => {
 	localStorage.clear();
