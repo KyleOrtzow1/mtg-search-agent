@@ -25,6 +25,7 @@ build/
 .env
 *.env
 !.env.example
+opencode.json
 
 # IDE
 .vscode/
