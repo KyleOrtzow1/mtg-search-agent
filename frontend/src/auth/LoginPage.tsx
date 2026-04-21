@@ -60,12 +60,27 @@ export default function LoginPage() {
 	}
 
 	return (
-		<div>
+		<div className="mx-auto grid max-w-xl gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
+			<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
+				Closed beta
+			</p>
 			<h2>Sign in</h2>
-			<button type="button" id="google-signin-btn" onClick={handleSignIn}>
+			<p className="text-sm text-on-surface-variant">
+				Use your Google account to access the MTG Arcane AI Search workspace.
+			</p>
+			<button
+				className="w-full border-none bg-primary text-on-primary"
+				type="button"
+				id="google-signin-btn"
+				onClick={handleSignIn}
+			>
 				Sign in with Google
 			</button>
-			{authError && <p role="alert">{authError}</p>}
+			{authError && (
+				<p role="alert" className="rounded-lg bg-surface-container-high p-3 text-sm text-error">
+					{authError}
+				</p>
+			)}
 		</div>
 	);
 }

@@ -8,7 +8,7 @@ interface CardGridProps {
 export default function CardGrid({ cards }: CardGridProps) {
 	const sorted = [...cards].sort((a, b) => b.power_score - a.power_score);
 	return (
-		<div>
+		<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 			{sorted.map((card) => (
 				<CardTile key={card.id} card={card} />
 			))}

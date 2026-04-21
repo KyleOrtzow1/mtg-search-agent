@@ -41,10 +41,13 @@ export default function SettingsPage() {
 	];
 
 	return (
-		<div>
-			<h1>Settings</h1>
+		<div className="grid gap-6">
+			<div className="grid gap-2">
+				<h1>Settings</h1>
+				<p className="text-sm text-on-surface-variant">Account details and usage summary.</p>
+			</div>
 
-			<section>
+			<section className="grid gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
 				<h2>Account</h2>
 				<p>
 					<strong>Name:</strong> {user?.name}
@@ -57,7 +60,7 @@ export default function SettingsPage() {
 				</button>
 			</section>
 
-			<section>
+			<section className="grid gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
 				<h2>Usage</h2>
 				{loading && <p>Loading...</p>}
 				{error && <p>{error}</p>}

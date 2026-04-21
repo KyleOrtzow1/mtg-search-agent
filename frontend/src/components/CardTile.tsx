@@ -15,16 +15,32 @@ export default function CardTile({ card }: CardTileProps) {
 	const displayName = activeFaceData ? activeFaceData.name : card.name;
 
 	return (
-		<div>
-			{imageUrl && <img src={imageUrl} alt={displayName} width={200} />}
-			<p>{card.name}</p>
-			{isDualFace && (
-				<button type="button" onClick={() => setActiveFace((f) => (f === 0 ? 1 : 0))}>
-					↺ Flip
-				</button>
+		<div className="grid gap-3 rounded-xl bg-surface-container-low p-4 shadow-ambient">
+			{imageUrl && (
+				<img
+					className="w-full rounded-lg bg-surface-container-high object-contain"
+					src={imageUrl}
+					alt={displayName}
+				/>
 			)}
-			<span>score: {card.power_score}</span>
-			<p>{card.reasoning}</p>
+			<div className="grid gap-3">
+				<div className="flex items-start justify-between gap-3">
+					<p className="text-lg font-semibold text-on-surface">{displayName}</p>
+					<span className="rounded-full bg-surface-container-high px-3 py-1 text-sm font-semibold text-secondary">
+						score {card.power_score}
+					</span>
+				</div>
+				{isDualFace && (
+					<button
+						className="w-fit"
+						type="button"
+						onClick={() => setActiveFace((f) => (f === 0 ? 1 : 0))}
+					>
+						↺ Flip
+					</button>
+				)}
+				<p className="text-sm leading-6 text-on-surface-variant">{card.reasoning}</p>
+			</div>
 		</div>
 	);
 }
