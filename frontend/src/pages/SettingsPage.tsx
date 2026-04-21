@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
+import PageHeader from '../components/PageHeader';
 import type { UsageSummary } from '../types/generated';
 
 const ZERO_WINDOW = { total_tokens: 0, total_cost_usd: 0 };
@@ -42,12 +43,13 @@ export default function SettingsPage() {
 
 	return (
 		<div className="grid gap-6">
-			<div className="grid gap-2">
-				<h1>Settings</h1>
-				<p className="text-sm text-on-surface-variant">Account details and usage summary.</p>
-			</div>
+			<PageHeader
+				eyebrow="Settings"
+				title="Settings"
+				description="Review your account details, usage totals, and sign-out controls."
+			/>
 
-			<section className="grid gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
+			<section className="grid gap-4 rounded-xl bg-surface-container-high p-6 shadow-ambient">
 				<h2>Account</h2>
 				<p>
 					<strong>Name:</strong> {user?.name}
@@ -60,7 +62,7 @@ export default function SettingsPage() {
 				</button>
 			</section>
 
-			<section className="grid gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
+			<section className="grid gap-4 rounded-xl bg-surface-container-high p-6 shadow-ambient">
 				<h2>Usage</h2>
 				{loading && <p>Loading...</p>}
 				{error && <p>{error}</p>}

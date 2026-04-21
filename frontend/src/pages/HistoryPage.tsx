@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import CardGrid from '../components/CardGrid';
+import PageHeader from '../components/PageHeader';
 import type { CardResult, SearchResultItem, SearchSessionSummary } from '../types/generated';
 import type { PaginatedResponse } from '../types/utils';
 
@@ -83,53 +84,59 @@ export default function HistoryPage() {
 			.finally(() => setLoadingCards(false));
 	}
 
-	if (loadingHistory) {
-		return (
-			<p className="rounded-xl bg-surface-container-low p-4 shadow-ambient">Loading history...</p>
-		);
-	}
-
 	return (
 		<div className="grid gap-6">
-			<section className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
-				<div className="grid gap-2">
-					<h2>Search History</h2>
-					<p className="text-sm text-on-surface-variant">
-						Review previous searches and reopen their evaluated cards.
-					</p>
-				</div>
-				{sessions.length === 0 && <p>No searches yet.</p>}
-				{sessions.length > 0 && (
-					<ul className="grid gap-3">
-						{sessions.map((s) => (
-							<li key={s.id}>
-								<button
-									className="w-full justify-start text-left"
-									type="button"
-									onClick={() => handleSelect(s)}
-								>
-									{s.query_text} — {s.status} — {new Date(s.created_at).toLocaleString()} (
-									{s.loops_completed} loops, {s.total_cards_evaluated} cards evaluated)
-								</button>
-							</li>
-						))}
-					</ul>
-				)}
+			<PageHeader
+				eyebrow="History"
+				title="Search history"
+				description="Review previous searches, reopen their card pools, and continue learning from past runs."
+			/>
 
-				{historyTotal > sessions.length + historyOffset && (
-					<button
-						className="w-fit"
-						type="button"
-						onClick={() => setHistoryOffset((prev) => prev + 20)}
-						disabled={loadingHistory}
-					>
-						Load more sessions
-					</button>
-				)}
-			</section>
+			{loadingHistory ? (
+				<p className="rounded-xl bg-surface-container-high p-4 shadow-ambient">
+					Loading history...
+				</p>
+			) : (
+				<section className="grid gap-4 rounded-xl bg-surface-container-high p-4 shadow-ambient">
+					<div className="grid gap-2">
+						<h2>Recent sessions</h2>
+						<p className="text-sm text-on-surface-variant">
+							Review previous searches and reopen their evaluated cards.
+						</p>
+					</div>
+					{sessions.length === 0 && <p>No searches yet.</p>}
+					{sessions.length > 0 && (
+						<ul className="grid gap-3">
+							{sessions.map((s) => (
+								<li key={s.id}>
+									<button
+										className="w-full justify-start text-left"
+										type="button"
+										onClick={() => handleSelect(s)}
+									>
+										{s.query_text} — {s.status} — {new Date(s.created_at).toLocaleString()} (
+										{s.loops_completed} loops, {s.total_cards_evaluated} cards evaluated)
+									</button>
+								</li>
+							))}
+						</ul>
+					)}
+
+					{historyTotal > sessions.length + historyOffset && (
+						<button
+							className="w-fit"
+							type="button"
+							onClick={() => setHistoryOffset((prev) => prev + 20)}
+							disabled={loadingHistory}
+						>
+							Load more sessions
+						</button>
+					)}
+				</section>
+			)}
 
 			{selected && (
-				<section className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
+				<section className="grid gap-4 rounded-xl bg-surface-container-high p-4 shadow-ambient">
 					<div className="grid gap-2">
 						<h3>{selected.query_text}</h3>
 						<p>

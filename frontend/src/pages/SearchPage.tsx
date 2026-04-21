@@ -1,6 +1,7 @@
 import { useAuth } from '../auth/AuthProvider';
 import CardGrid from '../components/CardGrid';
 import FilterPanel from '../components/FilterPanel';
+import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import SearchProgress from '../components/SearchProgress';
 import { useFilters } from '../hooks/useFilters';
@@ -24,6 +25,11 @@ export default function SearchPage() {
 
 	return (
 		<div className="grid gap-6">
+			<PageHeader
+				eyebrow="Search"
+				title="Search workspace"
+				description="Describe the deck or card pattern you want, adjust filters, and track evaluation progress in one place."
+			/>
 			<SearchBar onSubmit={handleSubmit} onCancel={search.cancel} disabled={isSearching} />
 			<FilterPanel filters={filters} onChange={handleFilterChange} />
 			{search.status !== 'idle' && (
