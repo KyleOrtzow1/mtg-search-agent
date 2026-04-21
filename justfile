@@ -69,7 +69,6 @@ worktree-init:
     cd frontend && pnpm install
     just gen-types
     docker compose up -d --wait db
-    just migrate
 
 # Set up a new worktree and start the full dev stack
 worktree-start: worktree-init
