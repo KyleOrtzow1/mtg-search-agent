@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth/AuthProvider';
 import LoginPage from './auth/LoginPage';
 import HistoryPage from './pages/HistoryPage';
 import SearchPage from './pages/SearchPage';
+import SettingsPage from './pages/SettingsPage';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
 	const { user } = useAuth();
@@ -16,6 +17,7 @@ function Nav() {
 	return (
 		<nav>
 			<Link to="/">Search</Link> | <Link to="/history">History</Link> |{' '}
+			<Link to="/settings">Settings</Link> |{' '}
 			<button type="button" onClick={logout}>
 				Logout
 			</button>
@@ -43,6 +45,14 @@ export default function App() {
 						element={
 							<RequireAuth>
 								<HistoryPage />
+							</RequireAuth>
+						}
+					/>
+					<Route
+						path="/settings"
+						element={
+							<RequireAuth>
+								<SettingsPage />
 							</RequireAuth>
 						}
 					/>
