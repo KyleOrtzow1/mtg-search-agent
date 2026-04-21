@@ -1,7 +1,7 @@
 # MTG Search Agent — task runner
 # https://just.systems
 
-set shell := ["bash", "-c"]
+set shell := ["bash", "-lc"]
 set dotenv-load
 
 # Host-side DATABASE_URL for recipes that talk to the local dev Postgres
