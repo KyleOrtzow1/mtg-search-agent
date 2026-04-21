@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import type { CardResult } from '../types/generated';
+import Button from './ui/Button';
+import Panel from './ui/Panel';
+import StatusChip from './ui/StatusChip';
 
 interface CardTileProps {
 	card: CardResult;
@@ -15,7 +18,7 @@ export default function CardTile({ card }: CardTileProps) {
 	const displayName = activeFaceData ? activeFaceData.name : card.name;
 
 	return (
-		<div className="grid gap-3 rounded-xl bg-surface-container-low p-4 shadow-ambient">
+		<Panel className="grid gap-3">
 			{imageUrl && (
 				<img
 					className="w-full rounded-lg bg-surface-container-high object-contain"
@@ -26,21 +29,21 @@ export default function CardTile({ card }: CardTileProps) {
 			<div className="grid gap-3">
 				<div className="flex items-start justify-between gap-3">
 					<p className="text-lg font-semibold text-on-surface">{displayName}</p>
-					<span className="rounded-full bg-surface-container-high px-3 py-1 text-sm font-semibold text-secondary">
+					<StatusChip className="px-3 py-1 font-semibold" tone="accent">
 						score {card.power_score}
-					</span>
+					</StatusChip>
 				</div>
 				{isDualFace && (
-					<button
+					<Button
 						className="w-fit"
 						type="button"
 						onClick={() => setActiveFace((f) => (f === 0 ? 1 : 0))}
 					>
 						↺ Flip
-					</button>
+					</Button>
 				)}
 				<p className="text-sm leading-6 text-on-surface-variant">{card.reasoning}</p>
 			</div>
-		</div>
+		</Panel>
 	);
 }

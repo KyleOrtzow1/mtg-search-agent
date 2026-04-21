@@ -1,5 +1,9 @@
 import type { SearchState } from '../hooks/useSearch';
 import StatsDisplay from './StatsDisplay';
+import Panel from './ui/Panel';
+import SectionHeader from './ui/SectionHeader';
+import StatePanel from './ui/StatePanel';
+import StatusChip from './ui/StatusChip';
 
 type SearchProgressProps = Pick<
 	SearchState,
@@ -15,28 +19,28 @@ export default function SearchProgress({
 	error,
 }: SearchProgressProps) {
 	return (
-		<div className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
-			<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
-				Search progress
-			</p>
+		<Panel className="grid gap-4">
+			<SectionHeader eyebrow="Live status" title="Search progress" titleAs="h3" />
 			<div className="flex flex-wrap gap-3 text-sm text-on-surface">
-				<p className="rounded-full bg-surface-container-high px-3 py-2">Status: {status}</p>
-				{currentLoop > 0 && (
-					<p className="rounded-full bg-surface-container-high px-3 py-2">Loop: {currentLoop}</p>
-				)}
+				<StatusChip>Status: {status}</StatusChip>
+				{currentLoop > 0 && <StatusChip>Loop: {currentLoop}</StatusChip>}
 				{evalProgress && (
-					<p className="rounded-full bg-surface-container-high px-3 py-2">
+					<StatusChip>
 						Evaluating: {evalProgress.evaluated} / {evalProgress.total}
-					</p>
+					</StatusChip>
 				)}
 			</div>
 			{currentQuery && (
-				<p>
+				<p className="text-sm text-on-surface-variant">
 					Query: <code>{currentQuery}</code>
 				</p>
 			)}
-			{error && <p className="text-error">Error: {error}</p>}
+			{error && (
+				<StatePanel compact title="Search error" variant="error">
+					{error}
+				</StatePanel>
+			)}
 			{stats && <StatsDisplay stats={stats} />}
-		</div>
+		</Panel>
 	);
 }

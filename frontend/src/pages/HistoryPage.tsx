@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import CardGrid from '../components/CardGrid';
+import Button from '../components/ui/Button';
+import Panel from '../components/ui/Panel';
+import SectionHeader from '../components/ui/SectionHeader';
+import StatePanel from '../components/ui/StatePanel';
 import type { CardResult, SearchResultItem, SearchSessionSummary } from '../types/generated';
 import type { PaginatedResponse } from '../types/utils';
 
@@ -34,9 +38,12 @@ export default function HistoryPage() {
 	const [cardsOffset, setCardsOffset] = useState(0);
 	const [loadingHistory, setLoadingHistory] = useState(true);
 	const [loadingCards, setLoadingCards] = useState(false);
+	const [historyError, setHistoryError] = useState<string | null>(null);
+	const [cardsError, setCardsError] = useState<string | null>(null);
 
 	useEffect(() => {
 		setLoadingHistory(true);
+		setHistoryError(null);
 		apiClient
 			.get<PaginatedResponse<SearchSessionSummary>>(
 				`/api/search/history?limit=20&offset=${historyOffset}`
@@ -44,15 +51,21 @@ export default function HistoryPage() {
 			.then((data) => {
 				setSessions((prev) => (historyOffset === 0 ? data.items : [...prev, ...data.items]));
 				setHistoryTotal(data.total);
+				setHistoryError(null);
 			})
-			.catch(() => setSessions([]))
+			.catch(() => {
+				if (historyOffset === 0) setSessions([]);
+				setHistoryError('Failed to load search history.');
+			})
 			.finally(() => setLoadingHistory(false));
 	}, [historyOffset]);
 
 	function handleSelect(summary: SearchSessionSummary) {
 		setSelected(summary);
 		setCards([]);
+		setCardsTotal(0);
 		setCardsOffset(0);
+		setCardsError(null);
 		setLoadingCards(true);
 		apiClient
 			.get<PaginatedResponse<SearchResultItem>>(
@@ -61,8 +74,13 @@ export default function HistoryPage() {
 			.then((data) => {
 				setCards(data.items);
 				setCardsTotal(data.total);
+				setCardsError(null);
 			})
-			.catch(() => setCards([]))
+			.catch(() => {
+				setCards([]);
+				setCardsTotal(0);
+				setCardsError('Failed to load cards for this search.');
+			})
 			.finally(() => setLoadingCards(false));
 	}
 
@@ -70,6 +88,7 @@ export default function HistoryPage() {
 		if (!selected) return;
 		const nextOffset = cardsOffset + CARDS_PAGE_SIZE;
 		setLoadingCards(true);
+		setCardsError(null);
 		apiClient
 			.get<PaginatedResponse<SearchResultItem>>(
 				`/api/search/${selected.id}/cards?sort=power_score&order=desc&limit=${CARDS_PAGE_SIZE}&offset=${nextOffset}`
@@ -79,86 +98,108 @@ export default function HistoryPage() {
 				setCardsTotal(data.total);
 				setCardsOffset(nextOffset);
 			})
-			.catch(() => {})
+			.catch(() => setCardsError('Failed to load more cards.'))
 			.finally(() => setLoadingCards(false));
 	}
 
-	if (loadingHistory) {
+	if (loadingHistory && sessions.length === 0) {
 		return (
-			<p className="rounded-xl bg-surface-container-low p-4 shadow-ambient">Loading history...</p>
+			<StatePanel title="Loading history" variant="loading">
+				Fetching previous searches.
+			</StatePanel>
 		);
 	}
 
 	return (
 		<div className="grid gap-6">
-			<section className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
-				<div className="grid gap-2">
-					<h2>Search History</h2>
-					<p className="text-sm text-on-surface-variant">
-						Review previous searches and reopen their evaluated cards.
-					</p>
-				</div>
-				{sessions.length === 0 && <p>No searches yet.</p>}
+			<Panel as="section" className="grid gap-4">
+				<SectionHeader
+					description="Review previous searches and reopen their evaluated cards."
+					title="Search History"
+					titleAs="h2"
+				/>
+				{historyError && (
+					<StatePanel title="Unable to load history" variant="error">
+						{historyError}
+					</StatePanel>
+				)}
+				{sessions.length === 0 && !historyError && (
+					<StatePanel title="No searches yet" variant="empty">
+						Run a search to populate your history.
+					</StatePanel>
+				)}
 				{sessions.length > 0 && (
 					<ul className="grid gap-3">
 						{sessions.map((s) => (
 							<li key={s.id}>
-								<button
+								<Button
 									className="w-full justify-start text-left"
 									type="button"
 									onClick={() => handleSelect(s)}
 								>
 									{s.query_text} — {s.status} — {new Date(s.created_at).toLocaleString()} (
 									{s.loops_completed} loops, {s.total_cards_evaluated} cards evaluated)
-								</button>
+								</Button>
 							</li>
 						))}
 					</ul>
 				)}
 
 				{historyTotal > sessions.length + historyOffset && (
-					<button
+					<Button
 						className="w-fit"
 						type="button"
 						onClick={() => setHistoryOffset((prev) => prev + 20)}
 						disabled={loadingHistory}
 					>
 						Load more sessions
-					</button>
+					</Button>
 				)}
-			</section>
+			</Panel>
 
 			{selected && (
-				<section className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
-					<div className="grid gap-2">
-						<h3>{selected.query_text}</h3>
-						<p>
-							Status: {selected.status} | Loops: {selected.loops_completed} | Cards evaluated:{' '}
-							{selected.total_cards_evaluated}
-						</p>
-					</div>
+				<Panel as="section" className="grid gap-4">
+					<SectionHeader
+						description={`Status: ${selected.status} | Loops: ${selected.loops_completed} | Cards evaluated: ${selected.total_cards_evaluated}`}
+						title={selected.query_text}
+						titleAs="h3"
+					/>
 
-					{loadingCards && <p>Loading cards...</p>}
+					{loadingCards && (
+						<StatePanel compact title="Loading cards" variant="loading">
+							Fetching evaluated cards.
+						</StatePanel>
+					)}
+					{cardsError && (
+						<StatePanel compact title="Unable to load cards" variant="error">
+							{cardsError}
+						</StatePanel>
+					)}
 
 					{cards.length > 0 && (
 						<>
-							<p>
+							<p className="text-sm text-on-surface-variant">
 								Showing {cards.length} of {cardsTotal} cards
 							</p>
 							<CardGrid cards={cards.map(toCardResult)} />
 							{cards.length < cardsTotal && (
-								<button
+								<Button
 									className="w-fit"
 									type="button"
 									onClick={loadMoreCards}
 									disabled={loadingCards}
 								>
 									Load more cards
-								</button>
+								</Button>
 							)}
 						</>
 					)}
-				</section>
+					{!loadingCards && !cardsError && cards.length === 0 && (
+						<StatePanel title="No cards returned" variant="empty">
+							This search has no evaluated cards to display yet.
+						</StatePanel>
+					)}
+				</Panel>
 			)}
 		</div>
 	);

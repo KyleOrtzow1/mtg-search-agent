@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
+import Button from '../components/ui/Button';
+import Panel from '../components/ui/Panel';
+import SectionHeader from '../components/ui/SectionHeader';
+import StatePanel from '../components/ui/StatePanel';
 import { useAuth } from './AuthProvider';
 
 declare global {
@@ -29,13 +33,14 @@ export default function LoginPage() {
 	}, [user, navigate]);
 
 	function handleSignIn() {
+		setAuthError(null);
 		const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 		if (!clientId) {
-			alert('VITE_GOOGLE_CLIENT_ID not set');
+			setAuthError('Google sign-in is not configured for this environment.');
 			return;
 		}
 		if (!window.google) {
-			alert('Google Identity Services not loaded');
+			setAuthError('Google Identity Services failed to load. Refresh and try again.');
 			return;
 		}
 		const client = window.google.accounts.oauth2.initCodeClient({
@@ -60,27 +65,27 @@ export default function LoginPage() {
 	}
 
 	return (
-		<div className="mx-auto grid max-w-xl gap-4 rounded-xl bg-surface-container-low p-6 shadow-ambient">
-			<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
-				Closed beta
-			</p>
-			<h2>Sign in</h2>
-			<p className="text-sm text-on-surface-variant">
-				Use your Google account to access the MTG Arcane AI Search workspace.
-			</p>
-			<button
-				className="w-full border-none bg-primary text-on-primary"
+		<Panel className="mx-auto grid max-w-xl gap-4" padding="lg">
+			<SectionHeader
+				description="Use your Google account to access the MTG Arcane AI Search workspace."
+				eyebrow="Closed beta"
+				title="Sign in"
+				titleAs="h2"
+			/>
+			<Button
+				className="w-full"
 				type="button"
 				id="google-signin-btn"
 				onClick={handleSignIn}
+				variant="primary"
 			>
 				Sign in with Google
-			</button>
+			</Button>
 			{authError && (
-				<p role="alert" className="rounded-lg bg-surface-container-high p-3 text-sm text-error">
+				<StatePanel compact title="Unable to sign in" variant="error">
 					{authError}
-				</p>
+				</StatePanel>
 			)}
-		</div>
+		</Panel>
 	);
 }
