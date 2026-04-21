@@ -1,7 +1,24 @@
 import { useCallback, useRef, useState } from 'react';
 import { createSearchWebSocket } from '../api/websocket';
 import type { SearchWebSocket } from '../api/websocket';
-import type { CardResult, EvalStats, FilterState } from '../types/generated';
+import type { Card, CardResult, EvalStats, FilterState } from '../types/generated';
+import type { ResultCardItem } from '../types/results';
+import { toEvaluatedResultCard, toPendingResultCard } from '../types/results';
+
+const KNOWN_COLORS = ['W', 'U', 'B', 'R', 'G', 'C'] as const;
+const KNOWN_TYPES = [
+	'Creature',
+	'Instant',
+	'Sorcery',
+	'Enchantment',
+	'Artifact',
+	'Planeswalker',
+	'Land',
+] as const;
+
+function isKnownColor(color: string): color is (typeof KNOWN_COLORS)[number] {
+	return KNOWN_COLORS.includes(color as (typeof KNOWN_COLORS)[number]);
+}
 
 export type SearchStatus = 'idle' | 'connecting' | 'searching' | 'complete' | 'cancelled' | 'error';
 
@@ -11,7 +28,7 @@ export interface SearchState {
 	currentQuery: string | null;
 	evalProgress: { evaluated: number; total: number } | null;
 	stats: EvalStats | null;
-	topCards: CardResult[];
+	cards: ResultCardItem[];
 	error: string | null;
 }
 
@@ -21,9 +38,127 @@ const INITIAL_STATE: SearchState = {
 	currentQuery: null,
 	evalProgress: null,
 	stats: null,
-	topCards: [],
+	cards: [],
 	error: null,
 };
+
+function appendPendingCards(existing: ResultCardItem[], cards: Card[]): ResultCardItem[] {
+	const next = [...existing];
+	const byId = new Map(next.map((card) => [card.id, card]));
+	let insertionIndex = next.length;
+
+	for (const card of cards) {
+		if (byId.has(card.id)) continue;
+		const pending = toPendingResultCard(card, insertionIndex);
+		next.push(pending);
+		byId.set(card.id, pending);
+		insertionIndex += 1;
+	}
+
+	return next;
+}
+
+function mergeEvaluatedCards(existing: ResultCardItem[], results: CardResult[]): ResultCardItem[] {
+	const existingById = new Map(existing.map((card) => [card.id, card]));
+	let insertionIndex = existing.length;
+
+	for (const result of results) {
+		const previous = existingById.get(result.id);
+		existingById.set(
+			result.id,
+			previous
+				? {
+						...previous,
+						...result,
+						mana_cost: result.mana_cost || undefined,
+						oracle_text: result.oracle_text || undefined,
+						card_faces: result.card_faces?.length ? result.card_faces : undefined,
+						power_score: result.power_score,
+						relevant: result.relevant,
+						reasoning: result.reasoning,
+						evaluationState: 'evaluated',
+					}
+				: toEvaluatedResultCard(result, insertionIndex++)
+		);
+	}
+
+	return [...existingById.values()].sort((a, b) => a.insertionIndex - b.insertionIndex);
+}
+
+function buildAccumulatedStats(
+	previousStats: EvalStats | null,
+	cards: ResultCardItem[],
+	loopStats: EvalStats
+): EvalStats {
+	const evaluatedCards = cards.filter((card) => card.evaluationState === 'evaluated');
+	const relevantCards = evaluatedCards.filter((card) => card.relevant === true);
+	const relevantCount = relevantCards.length;
+	const relevantPercentage = evaluatedCards.length > 0 ? relevantCount / evaluatedCards.length : 0;
+	const relevantScores = relevantCards
+		.map((card) => card.power_score)
+		.filter((score): score is number => score != null);
+	const avgScoreRelevant =
+		relevantScores.length > 0
+			? relevantScores.reduce((sum, score) => sum + score, 0) / relevantScores.length
+			: null;
+	const topCount =
+		relevantScores.length > 0 ? Math.max(1, Math.floor(relevantScores.length / 10)) : 0;
+	const avgScoreTop10Pct =
+		topCount > 0
+			? [...relevantScores]
+					.sort((left, right) => right - left)
+					.slice(0, topCount)
+					.reduce((sum, score) => sum + score, 0) / topCount
+			: null;
+	const avgCmcRelevant =
+		relevantCards.length > 0
+			? relevantCards.reduce((sum, card) => sum + card.cmc, 0) / relevantCards.length
+			: null;
+	const scoreDistribution = { '1-3': 0, '4-6': 0, '7-10': 0 };
+
+	for (const card of relevantCards) {
+		if (card.power_score == null) continue;
+		if (card.power_score <= 3) scoreDistribution['1-3'] += 1;
+		else if (card.power_score <= 6) scoreDistribution['4-6'] += 1;
+		else scoreDistribution['7-10'] += 1;
+	}
+
+	const colorDistribution = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+
+	for (const card of relevantCards) {
+		if (card.color_identity.length > 0) {
+			for (const color of card.color_identity) {
+				if (isKnownColor(color)) colorDistribution[color] += 1;
+			}
+		} else {
+			colorDistribution.C += 1;
+		}
+	}
+
+	const typeBreakdown: EvalStats['type_breakdown'] = {};
+
+	for (const card of relevantCards) {
+		for (const typeWord of KNOWN_TYPES) {
+			if (card.type_line.includes(typeWord)) {
+				typeBreakdown[typeWord] = (typeBreakdown[typeWord] ?? 0) + 1;
+			}
+		}
+	}
+
+	return {
+		total_returned: (previousStats?.total_returned ?? 0) + loopStats.total_returned,
+		new_cards_evaluated: (previousStats?.new_cards_evaluated ?? 0) + loopStats.new_cards_evaluated,
+		cache_hit_count: (previousStats?.cache_hit_count ?? 0) + loopStats.cache_hit_count,
+		relevant_count: relevantCount,
+		relevant_percentage: relevantPercentage,
+		avg_score_relevant: avgScoreRelevant,
+		avg_score_top_10_pct: avgScoreTop10Pct,
+		score_distribution: scoreDistribution,
+		avg_cmc_relevant: avgCmcRelevant,
+		color_distribution: colorDistribution,
+		type_breakdown: typeBreakdown,
+	};
+}
 
 export function useSearch(token: string | null) {
 	const [state, setState] = useState<SearchState>(INITIAL_STATE);
@@ -55,20 +190,34 @@ export function useSearch(token: string | null) {
 					case 'query_generated':
 						setState((prev) => ({ ...prev, currentQuery: msg.query }));
 						break;
+					case 'scryfall_results':
+						setState((prev) => ({
+							...prev,
+							cards: appendPendingCards(prev.cards, msg.cards),
+						}));
+						break;
 					case 'evaluation_progress':
 						setState((prev) => ({
 							...prev,
 							evalProgress: { evaluated: msg.cards_evaluated, total: msg.total_cards },
 						}));
 						break;
+					case 'evaluation_batch':
+						setState((prev) => ({
+							...prev,
+							cards: mergeEvaluatedCards(prev.cards, msg.results),
+						}));
+						break;
 					case 'evaluation_complete':
-						setState((prev) => ({ ...prev, stats: msg.stats }));
+						setState((prev) => ({
+							...prev,
+							stats: buildAccumulatedStats(prev.stats, prev.cards, msg.stats),
+						}));
 						break;
 					case 'search_complete':
 						setState((prev) => ({
 							...prev,
 							status: 'complete',
-							topCards: msg.top_cards,
 						}));
 						ws.close();
 						break;

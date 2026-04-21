@@ -2,30 +2,37 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import CardGrid from '../components/CardGrid';
 import PageHeader from '../components/PageHeader';
+import StatsDisplay from '../components/StatsDisplay';
 import Button from '../components/ui/Button';
 import Panel from '../components/ui/Panel';
 import SectionHeader from '../components/ui/SectionHeader';
 import StatePanel from '../components/ui/StatePanel';
-import type { CardResult, SearchResultItem, SearchSessionSummary } from '../types/generated';
+import type { SearchResultItem, SearchSessionSummary } from '../types/generated';
+import type { ResultCardItem } from '../types/results';
 import type { PaginatedResponse } from '../types/utils';
 
 const CARDS_PAGE_SIZE = 50;
 
-function toCardResult(item: SearchResultItem): CardResult {
+function toHistoryResultCard(item: SearchResultItem, insertionIndex: number): ResultCardItem {
 	return {
 		id: item.card_id,
 		name: item.name,
-		mana_cost: item.mana_cost,
+		mana_cost: item.mana_cost || undefined,
 		type_line: item.type_line,
-		oracle_text: item.oracle_text,
+		oracle_text: item.oracle_text || undefined,
 		colors: item.colors,
 		color_identity: item.color_identity,
 		cmc: item.cmc,
+		power: item.power,
+		toughness: item.toughness,
+		loyalty: item.loyalty,
 		image_uris: item.image_uris ?? undefined,
 		card_faces: item.card_faces ?? undefined,
 		power_score: item.power_score,
 		relevant: item.relevant,
 		reasoning: item.reasoning,
+		evaluationState: 'evaluated',
+		insertionIndex,
 	};
 }
 
@@ -169,23 +176,25 @@ export default function HistoryPage() {
 						titleAs="h3"
 					/>
 
-					{loadingCards && (
-						<StatePanel compact title="Loading cards" variant="loading">
-							Fetching evaluated cards.
-						</StatePanel>
-					)}
-					{cardsError && (
-						<StatePanel compact title="Unable to load cards" variant="error">
-							{cardsError}
-						</StatePanel>
-					)}
+					<div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+						<div className="grid gap-4 min-w-0">
+							{cardsError && (
+								<StatePanel compact title="Unable to load cards" variant="error">
+									{cardsError}
+								</StatePanel>
+							)}
 
-					{cards.length > 0 && (
-						<>
-							<p className="text-sm text-on-surface-variant">
-								Showing {cards.length} of {cardsTotal} cards
-							</p>
-							<CardGrid cards={cards.map(toCardResult)} />
+							{!cardsError && (
+								<CardGrid
+									cards={cards.map((card, index) => toHistoryResultCard(card, index))}
+									emptyDescription="This search has no evaluated cards to display yet."
+									emptyTitle="No cards returned"
+									label="Historical results"
+									loading={loadingCards && cards.length === 0}
+									loadingTitle="Loading historical cards"
+								/>
+							)}
+
 							{cards.length < cardsTotal && (
 								<Button
 									className="w-fit"
@@ -196,13 +205,12 @@ export default function HistoryPage() {
 									Load more cards
 								</Button>
 							)}
-						</>
-					)}
-					{!loadingCards && !cardsError && cards.length === 0 && (
-						<StatePanel title="No cards returned" variant="empty">
-							This search has no evaluated cards to display yet.
-						</StatePanel>
-					)}
+						</div>
+
+						<div className="xl:sticky xl:top-6">
+							<StatsDisplay placeholder title="Deck statistics" />
+						</div>
+					</div>
 				</Panel>
 			)}
 		</div>
