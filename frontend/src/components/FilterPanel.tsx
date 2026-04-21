@@ -44,20 +44,25 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 	}
 
 	return (
-		<div>
-			<fieldset>
+		<div className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
+			<fieldset className="grid gap-4">
 				<legend>Colors</legend>
-				{COLORS.map((color) => (
-					<label key={color}>
-						<input
-							type="checkbox"
-							checked={(filters.colors ?? []).includes(color)}
-							onChange={() => toggleColor(color)}
-						/>
-						{color}
-					</label>
-				))}
-				<label>
+				<div className="flex flex-wrap gap-3">
+					{COLORS.map((color) => (
+						<label
+							key={color}
+							className="rounded-full bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant"
+						>
+							<input
+								type="checkbox"
+								checked={(filters.colors ?? []).includes(color)}
+								onChange={() => toggleColor(color)}
+							/>
+							{color}
+						</label>
+					))}
+				</div>
+				<label className="max-w-xs text-sm text-on-surface-variant">
 					Mode:{' '}
 					<select
 						value={filters.colorFilterMode ?? 'identity'}
@@ -71,7 +76,7 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 				</label>
 			</fieldset>
 
-			<label>
+			<label className="max-w-xs text-sm text-on-surface-variant">
 				Format:{' '}
 				<select
 					value={filters.format ?? ''}
@@ -86,7 +91,7 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 				</select>
 			</label>
 
-			<label>
+			<label className="max-w-xs text-sm text-on-surface-variant">
 				Max CMC:{' '}
 				<input
 					type="number"
@@ -101,18 +106,23 @@ export default function FilterPanel({ filters, onChange }: FilterPanelProps) {
 				/>
 			</label>
 
-			<fieldset>
+			<fieldset className="grid gap-4">
 				<legend>Card Types</legend>
-				{CARD_TYPES.map((cardType) => (
-					<label key={cardType}>
-						<input
-							type="checkbox"
-							checked={(filters.cardTypes ?? []).includes(cardType)}
-							onChange={() => toggleCardType(cardType)}
-						/>
-						{cardType}
-					</label>
-				))}
+				<div className="flex flex-wrap gap-3">
+					{CARD_TYPES.map((cardType) => (
+						<label
+							key={cardType}
+							className="rounded-full bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant"
+						>
+							<input
+								type="checkbox"
+								checked={(filters.cardTypes ?? []).includes(cardType)}
+								onChange={() => toggleCardType(cardType)}
+							/>
+							{cardType}
+						</label>
+					))}
+				</div>
 			</fieldset>
 		</div>
 	);

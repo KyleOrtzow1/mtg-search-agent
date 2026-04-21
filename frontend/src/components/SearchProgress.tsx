@@ -15,20 +15,27 @@ export default function SearchProgress({
 	error,
 }: SearchProgressProps) {
 	return (
-		<div>
-			<p>Status: {status}</p>
-			{currentLoop > 0 && <p>Loop: {currentLoop}</p>}
+		<div className="grid gap-4 rounded-xl bg-surface-container-low p-4 shadow-ambient">
+			<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
+				Search progress
+			</p>
+			<div className="flex flex-wrap gap-3 text-sm text-on-surface">
+				<p className="rounded-full bg-surface-container-high px-3 py-2">Status: {status}</p>
+				{currentLoop > 0 && (
+					<p className="rounded-full bg-surface-container-high px-3 py-2">Loop: {currentLoop}</p>
+				)}
+				{evalProgress && (
+					<p className="rounded-full bg-surface-container-high px-3 py-2">
+						Evaluating: {evalProgress.evaluated} / {evalProgress.total}
+					</p>
+				)}
+			</div>
 			{currentQuery && (
 				<p>
 					Query: <code>{currentQuery}</code>
 				</p>
 			)}
-			{evalProgress && (
-				<p>
-					Evaluating: {evalProgress.evaluated} / {evalProgress.total} cards
-				</p>
-			)}
-			{error && <p>Error: {error}</p>}
+			{error && <p className="text-error">Error: {error}</p>}
 			{stats && <StatsDisplay stats={stats} />}
 		</div>
 	);

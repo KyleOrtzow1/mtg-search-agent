@@ -15,10 +15,26 @@ function Nav() {
 	const { user, logout } = useAuth();
 	if (!user) return null;
 	return (
-		<nav>
-			<Link to="/">Search</Link> | <Link to="/history">History</Link> |{' '}
-			<Link to="/settings">Settings</Link> |{' '}
-			<button type="button" onClick={logout}>
+		<nav className="mb-6 flex flex-wrap items-center gap-2 rounded-xl bg-surface-container-low p-4 shadow-ambient">
+			<Link
+				className="rounded-full px-3 py-2 text-sm font-semibold text-on-surface-variant transition hover:bg-surface-container-high hover:text-on-surface"
+				to="/"
+			>
+				Search
+			</Link>
+			<Link
+				className="rounded-full px-3 py-2 text-sm font-semibold text-on-surface-variant transition hover:bg-surface-container-high hover:text-on-surface"
+				to="/history"
+			>
+				History
+			</Link>
+			<Link
+				className="rounded-full px-3 py-2 text-sm font-semibold text-on-surface-variant transition hover:bg-surface-container-high hover:text-on-surface"
+				to="/settings"
+			>
+				Settings
+			</Link>
+			<button className="ml-auto whitespace-nowrap" type="button" onClick={logout}>
 				Logout
 			</button>
 		</nav>

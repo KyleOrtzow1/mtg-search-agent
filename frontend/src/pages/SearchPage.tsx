@@ -23,7 +23,7 @@ export default function SearchPage() {
 	}
 
 	return (
-		<div>
+		<div className="grid gap-6">
 			<SearchBar onSubmit={handleSubmit} onCancel={search.cancel} disabled={isSearching} />
 			<FilterPanel filters={filters} onChange={handleFilterChange} />
 			{search.status !== 'idle' && (
