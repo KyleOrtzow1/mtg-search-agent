@@ -78,19 +78,24 @@ migrate:
 migration message:
     cd backend && uv run alembic revision --autogenerate -m "{{message}}"
 
-# Set up a new worktree: install deps, apply migrations, then start the full dev stack
-# Skips pre-commit install — core.hooksPath is already configured from the main worktree
-worktree-start:
+# Prepare a new worktree without taking over the terminal
+worktree-init:
+    cd backend && uv sync
+    cd frontend && pnpm install
+    just gen-types
+    docker compose up -d --wait db
+
+# Set up a new worktree and start the full dev stack
+worktree-start: worktree-init
     #!/usr/bin/env bash
     set -euo pipefail
     fp() { python3 -c "import socket,sys; p=int(sys.argv[1]); t=socket.socket(); r=t.connect_ex(('localhost',p)); t.close(); s=socket.socket(); s.bind(('',0 if r==0 else p)); n=s.getsockname()[1]; s.close(); print(n)" "$1"; }
     export DB_PORT=$(fp 5432) BACKEND_PORT=$(fp 8000) FRONTEND_PORT=$(fp 3000)
     echo "Using ports: db=$DB_PORT  backend=$BACKEND_PORT  frontend=$FRONTEND_PORT"
-    cd backend && uv sync
-    cd frontend && pnpm install
-    just gen-types
-    docker compose up -d --wait db
     docker compose up --watch
+
+# Clean up linked-worktree resources for this project
+worktree-clean: clean
 
 # Stop and remove containers and locally built images for this project
 clean:
