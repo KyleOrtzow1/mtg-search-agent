@@ -47,3 +47,6 @@ Desktop.ini
 logs/
 
 .claude/settings.local.json
+
+# TypeScript build info
+*.tsbuildinfo
