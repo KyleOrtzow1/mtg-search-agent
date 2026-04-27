@@ -140,7 +140,6 @@ export default function SearchPage() {
 							status={progressStatus}
 							submittedQuery={search.submittedQuery}
 							currentLoop={search.currentLoop}
-							currentQuery={search.currentQuery}
 							evalProgress={search.evalProgress}
 							stats={search.stats}
 							error={search.error}
