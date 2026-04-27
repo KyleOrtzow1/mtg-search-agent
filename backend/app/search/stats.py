@@ -1,4 +1,4 @@
-from app.schemas.card import Card
+from app.schemas.card import Card, CardResult
 from app.schemas.search import EvalStats
 from app.search.evaluator import CardEvaluation
 
@@ -84,4 +84,51 @@ def compute_stats(
         avg_cmc_relevant=avg_cmc_relevant,
         color_distribution=color_distribution,
         type_breakdown=type_breakdown,
+    )
+
+
+def compute_stats_from_card_results(card_results: list[CardResult]) -> EvalStats:
+    """Compute aggregate EvalStats from already-merged CardResult records.
+
+    Used at search completion (over the full session cache) and at history
+    lazy-backfill (over persisted SearchResult rows). Cache concepts don't
+    apply for these aggregates: total_returned == new_cards_evaluated ==
+    len(card_results) and cache_hit_count is 0. Per-loop cache hit accounting
+    is preserved on the live websocket EvalStats messages.
+    """
+    evaluations = [
+        CardEvaluation(
+            card_id=cr.id,
+            card_name=cr.name,
+            relevant=cr.relevant,
+            power_score=cr.power_score,
+            reasoning=cr.reasoning,
+        )
+        for cr in card_results
+    ]
+    cards = [
+        Card(
+            id=cr.id,
+            name=cr.name,
+            mana_cost=cr.mana_cost,
+            type_line=cr.type_line,
+            oracle_text=cr.oracle_text,
+            colors=cr.colors,
+            color_identity=cr.color_identity,
+            cmc=cr.cmc,
+            power=cr.power,
+            toughness=cr.toughness,
+            loyalty=cr.loyalty,
+            image_uris=cr.image_uris,
+            card_faces=cr.card_faces,
+        )
+        for cr in card_results
+    ]
+    total = len(card_results)
+    return compute_stats(
+        evaluations=evaluations,
+        cards=cards,
+        new_count=total,
+        cache_hit_count=0,
+        total_returned=total,
     )

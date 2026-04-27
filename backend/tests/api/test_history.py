@@ -7,7 +7,7 @@ from app.models import SearchSession, User
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.api.conftest import _make_completed_session
+from tests.api.conftest import _make_completed_session, _make_search_result
 
 _SAMPLE_USAGE: dict[str, Any] = {
     "loops": [
@@ -249,3 +249,123 @@ async def test_get_session_usage_returns_404_when_stats_not_available(
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# /stats endpoint
+# ---------------------------------------------------------------------------
+
+
+_PERSISTED_STATS: dict[str, Any] = {
+    "total_returned": 4,
+    "new_cards_evaluated": 4,
+    "cache_hit_count": 0,
+    "relevant_count": 3,
+    "relevant_percentage": 0.75,
+    "avg_score_relevant": 8.0,
+    "avg_score_top_10_pct": 9.0,
+    "score_distribution": {"1-3": 0, "4-6": 0, "7-10": 3},
+    "avg_cmc_relevant": 3.0,
+    "color_distribution": {"W": 0, "U": 0, "B": 0, "R": 0, "G": 3, "C": 0},
+    "type_breakdown": {"Creature": 3},
+}
+
+
+async def test_get_session_stats_fast_path_returns_persisted_stats(
+    client: AsyncClient,
+    authenticated_user: tuple[User, str],
+    db_session: AsyncSession,
+) -> None:
+    user, token = authenticated_user
+    session = await _make_completed_session(db_session, user, query_text="with stats")
+    session.eval_stats = _PERSISTED_STATS
+    await db_session.flush()
+
+    resp = await client.get(
+        f"/api/search/{session.id}/stats",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_returned"] == 4
+    assert data["relevant_count"] == 3
+    assert data["score_distribution"]["7-10"] == 3
+
+
+async def test_get_session_stats_lazy_backfill_computes_and_persists(
+    client: AsyncClient,
+    authenticated_user: tuple[User, str],
+    db_session: AsyncSession,
+) -> None:
+    """Legacy session with eval_stats=NULL: first /stats call computes from
+    SearchResult rows and persists the result."""
+    user, token = authenticated_user
+    session = await _make_completed_session(db_session, user, query_text="legacy")
+    assert session.eval_stats is None
+
+    # Three relevant green creatures + one irrelevant.
+    await _make_search_result(db_session, session, name="A", power_score=9, relevant=True, cmc=2.0)
+    await _make_search_result(db_session, session, name="B", power_score=8, relevant=True, cmc=4.0)
+    await _make_search_result(db_session, session, name="C", power_score=7, relevant=True, cmc=3.0)
+    await _make_search_result(db_session, session, name="D", power_score=2, relevant=False, cmc=1.0)
+
+    resp = await client.get(
+        f"/api/search/{session.id}/stats",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_returned"] == 4
+    assert data["new_cards_evaluated"] == 4
+    assert data["cache_hit_count"] == 0
+    assert data["relevant_count"] == 3
+    assert data["score_distribution"]["7-10"] == 3
+    assert data["color_distribution"]["G"] == 3
+    assert data["type_breakdown"]["Creature"] == 3
+
+    # eval_stats should be persisted now
+    await db_session.refresh(session)
+    assert session.eval_stats is not None
+    assert session.eval_stats["relevant_count"] == 3
+
+
+async def test_get_session_stats_returns_404_for_another_users_session(
+    client: AsyncClient,
+    authenticated_user: tuple[User, str],
+    db_session: AsyncSession,
+) -> None:
+    user, token = authenticated_user
+
+    other = User(google_sub="other-sub-stats", email="other-stats@example.com", name="OtherStats")
+    db_session.add(other)
+    await db_session.flush()
+    await db_session.refresh(other)
+
+    other_session = await _make_completed_session(db_session, other, query_text="private")
+
+    resp = await client.get(
+        f"/api/search/{other_session.id}/stats",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 404
+
+
+async def test_get_session_stats_empty_session_returns_zeroed_stats(
+    client: AsyncClient,
+    authenticated_user: tuple[User, str],
+    db_session: AsyncSession,
+) -> None:
+    """Completed session with no SearchResult rows returns zero-valued stats
+    rather than 404 — UI can still render the empty state."""
+    user, token = authenticated_user
+    session = await _make_completed_session(db_session, user, query_text="empty")
+
+    resp = await client.get(
+        f"/api/search/{session.id}/stats",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_returned"] == 0
+    assert data["relevant_count"] == 0
+    assert data["avg_score_relevant"] is None

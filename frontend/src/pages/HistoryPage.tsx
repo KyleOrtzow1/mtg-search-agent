@@ -9,7 +9,12 @@ import SectionHeader from '../components/ui/SectionHeader';
 import StatBlock from '../components/ui/StatBlock';
 import StatePanel from '../components/ui/StatePanel';
 import StatusChip from '../components/ui/StatusChip';
-import type { FilterState, SearchResultItem, SearchSessionSummary } from '../types/generated';
+import type {
+	EvalStats,
+	FilterState,
+	SearchResultItem,
+	SearchSessionSummary,
+} from '../types/generated';
 import type { ResultCardItem } from '../types/results';
 import type { PaginatedResponse } from '../types/utils';
 
@@ -196,11 +201,14 @@ export default function HistoryPage() {
 	const [cards, setCards] = useState<SearchResultItem[]>([]);
 	const [cardsTotal, setCardsTotal] = useState(0);
 	const [cardsOffset, setCardsOffset] = useState(0);
+	const [stats, setStats] = useState<EvalStats | null>(null);
 	const [loadingHistory, setLoadingHistory] = useState(true);
 	const [loadingCards, setLoadingCards] = useState(false);
+	const [loadingStats, setLoadingStats] = useState(false);
 	const [historyError, setHistoryError] = useState<string | null>(null);
 	const [cardsError, setCardsError] = useState<string | null>(null);
 	const cardRequestIdRef = useRef(0);
+	const statsRequestIdRef = useRef(0);
 
 	useEffect(() => {
 		setLoadingHistory(true);
@@ -224,12 +232,18 @@ export default function HistoryPage() {
 	function handleSelect(summary: SearchSessionSummary) {
 		const requestId = cardRequestIdRef.current + 1;
 		cardRequestIdRef.current = requestId;
+		const statsRequestId = statsRequestIdRef.current + 1;
+		statsRequestIdRef.current = statsRequestId;
+
 		setSelected(summary);
 		setCards([]);
 		setCardsTotal(0);
 		setCardsOffset(0);
 		setCardsError(null);
 		setLoadingCards(true);
+		setStats(null);
+		setLoadingStats(true);
+
 		apiClient
 			.get<PaginatedResponse<SearchResultItem>>(
 				`/api/search/${summary.id}/cards?sort=power_score&order=desc&limit=${CARDS_PAGE_SIZE}&offset=0`
@@ -250,6 +264,21 @@ export default function HistoryPage() {
 			.finally(() => {
 				if (cardRequestIdRef.current !== requestId) return;
 				setLoadingCards(false);
+			});
+
+		apiClient
+			.get<EvalStats>(`/api/search/${summary.id}/stats`)
+			.then((data) => {
+				if (statsRequestIdRef.current !== statsRequestId) return;
+				setStats(data);
+			})
+			.catch(() => {
+				if (statsRequestIdRef.current !== statsRequestId) return;
+				setStats(null);
+			})
+			.finally(() => {
+				if (statsRequestIdRef.current !== statsRequestId) return;
+				setLoadingStats(false);
 			});
 	}
 
@@ -537,7 +566,7 @@ export default function HistoryPage() {
 							</div>
 
 							<div className="2xl:sticky 2xl:top-6">
-								<StatsDisplay placeholder title="Deck statistics" />
+								<StatsDisplay loading={loadingStats} stats={stats} title="Deck statistics" />
 							</div>
 						</div>
 					)}

@@ -34,7 +34,7 @@ from app.scryfall.exceptions import ScryfallError
 from app.search.decision import decide
 from app.search.evaluator import CardEvaluation, evaluate_batch
 from app.search.query_generator import build_filter_prefix, generate_query
-from app.search.stats import compute_stats
+from app.search.stats import compute_stats, compute_stats_from_card_results
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +178,10 @@ class SearchOrchestrator:
 
             search_usage = _build_search_usage(self._loop_usages) if self._loop_usages else None
 
+            final_eval_stats = (
+                compute_stats_from_card_results(list(self._cache.values())) if self._cache else None
+            )
+
             session_row.status = status
             session_row.loops_completed = self._loops_completed
             session_row.total_cards_evaluated = self._total_evaluated
@@ -188,6 +192,7 @@ class SearchOrchestrator:
             session_row.total_cost_usd = (
                 Decimal(str(search_usage.total_cost_usd)) if search_usage else None
             )
+            session_row.eval_stats = final_eval_stats.model_dump() if final_eval_stats else None
 
             if self._cache:
                 self._db.add_all(

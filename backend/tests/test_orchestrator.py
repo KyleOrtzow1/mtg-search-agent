@@ -524,3 +524,67 @@ async def test_parallel_batches_aggregated_into_single_eval_stage(
     assert eval_stage.prompt_tokens == 300
     assert eval_stage.completion_tokens == 80
     assert eval_stage.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_eval_stats_persisted_to_db(db_session: AsyncSession, user: User) -> None:
+    """Final aggregated EvalStats is written to SearchSession.eval_stats on completion."""
+    from app.models.search_session import SearchSession as SearchSessionModel
+    from sqlalchemy import select as sa_select
+
+    cards = [_card("a"), _card("b")]
+    evals = [_eval("a", power_score=8), _eval("b", power_score=5, relevant=False)]
+    emitted: list[ServerMessage] = []
+    cancel = asyncio.Event()
+
+    with (
+        patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=(evals, _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
+        patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
+    ):
+        orch = _build_orchestrator(db_session, user.id, cancel, emitted, _scryfall_returning(cards))
+        await orch.run("draw spells", FilterState())
+
+    row = await db_session.scalar(
+        sa_select(SearchSessionModel).where(SearchSessionModel.user_id == user.id)
+    )
+    assert row is not None
+    assert row.eval_stats is not None
+    assert row.eval_stats["total_returned"] == 2
+    assert row.eval_stats["new_cards_evaluated"] == 2
+    assert row.eval_stats["cache_hit_count"] == 0
+    assert row.eval_stats["relevant_count"] == 1
+    # Score distribution: a=8 → 7-10 bucket; b is not relevant so excluded
+    assert row.eval_stats["score_distribution"]["7-10"] == 1
+
+
+@pytest.mark.asyncio
+async def test_eval_stats_null_when_no_cards_evaluated(
+    db_session: AsyncSession, user: User
+) -> None:
+    """Searches that produce zero results leave eval_stats null."""
+    from app.models.search_session import SearchSession as SearchSessionModel
+    from sqlalchemy import select as sa_select
+
+    emitted: list[ServerMessage] = []
+    cancel = asyncio.Event()
+
+    with (
+        patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
+        patch(
+            f"{_ORCH}.evaluate_batch",
+            new=AsyncMock(return_value=([], _stage_usage("evaluation", "gpt-5.4-nano"))),
+        ),
+        patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
+    ):
+        orch = _build_orchestrator(db_session, user.id, cancel, emitted)
+        await orch.run("nothing matches", FilterState())
+
+    row = await db_session.scalar(
+        sa_select(SearchSessionModel).where(SearchSessionModel.user_id == user.id)
+    )
+    assert row is not None
+    assert row.eval_stats is None
