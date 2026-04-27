@@ -24,7 +24,7 @@ export default function AuthenticatedAppShell() {
 	const userEmail = user?.email ?? 'Signed in';
 
 	return (
-		<div className="mx-auto flex min-h-full max-w-7xl flex-col gap-6">
+		<div className="flex min-h-full flex-col gap-6">
 			<header className="grid gap-4 rounded-[1.75rem] bg-surface-container-low p-4 shadow-ambient lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center lg:gap-5 sm:p-5">
 				<div className="min-w-0 grid gap-1">
 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-on-surface-variant">
