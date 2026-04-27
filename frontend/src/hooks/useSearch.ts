@@ -21,11 +21,14 @@ function isKnownColor(color: string): color is (typeof KNOWN_COLORS)[number] {
 }
 
 export type SearchStatus = 'idle' | 'connecting' | 'searching' | 'complete' | 'cancelled' | 'error';
+export type SearchPhase = 'generating' | 'searching' | 'evaluating';
 
 export interface SearchState {
 	status: SearchStatus;
 	submittedQuery: string | null;
 	currentLoop: number;
+	maxLoops: number;
+	phase: SearchPhase | null;
 	currentQuery: string | null;
 	evalProgress: { evaluated: number; total: number } | null;
 	stats: EvalStats | null;
@@ -33,10 +36,14 @@ export interface SearchState {
 	error: string | null;
 }
 
+const DEFAULT_MAX_LOOPS = 5;
+
 const INITIAL_STATE: SearchState = {
 	status: 'idle',
 	submittedQuery: null,
 	currentLoop: 0,
+	maxLoops: DEFAULT_MAX_LOOPS,
+	phase: null,
 	currentQuery: null,
 	evalProgress: null,
 	stats: null,
@@ -179,29 +186,36 @@ export function useSearch(token: string | null) {
 			ws.onMessage((msg) => {
 				switch (msg.type) {
 					case 'search_started':
-						setState((prev) => ({ ...prev, status: 'searching' }));
+						setState((prev) => ({
+							...prev,
+							status: 'searching',
+							maxLoops: msg.max_loops,
+						}));
 						break;
 					case 'loop_started':
 						setState((prev) => ({
 							...prev,
 							currentLoop: msg.iteration,
+							phase: 'generating',
 							currentQuery: null,
 							evalProgress: null,
 						}));
 						break;
 					case 'query_generated':
-						setState((prev) => ({ ...prev, currentQuery: msg.query }));
+						setState((prev) => ({ ...prev, currentQuery: msg.query, phase: 'searching' }));
 						break;
 					case 'scryfall_results':
 						setState((prev) => ({
 							...prev,
 							cards: appendPendingCards(prev.cards, msg.cards),
+							phase: 'evaluating',
 						}));
 						break;
 					case 'evaluation_progress':
 						setState((prev) => ({
 							...prev,
 							evalProgress: { evaluated: msg.cards_evaluated, total: msg.total_cards },
+							phase: 'evaluating',
 						}));
 						break;
 					case 'evaluation_batch':
@@ -220,6 +234,7 @@ export function useSearch(token: string | null) {
 						setState((prev) => ({
 							...prev,
 							status: 'complete',
+							phase: null,
 						}));
 						ws.close();
 						break;
@@ -231,11 +246,11 @@ export function useSearch(token: string | null) {
 						}));
 						break;
 					case 'cancelled':
-						setState((prev) => ({ ...prev, status: 'cancelled' }));
+						setState((prev) => ({ ...prev, status: 'cancelled', phase: null }));
 						ws.close();
 						break;
 					case 'error':
-						setState((prev) => ({ ...prev, status: 'error', error: msg.message }));
+						setState((prev) => ({ ...prev, status: 'error', error: msg.message, phase: null }));
 						ws.close();
 						break;
 					default:

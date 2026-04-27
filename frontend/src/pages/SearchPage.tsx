@@ -3,7 +3,6 @@ import { useAuth } from '../auth/AuthProvider';
 import CardGrid from '../components/CardGrid';
 import FilterPanel from '../components/FilterPanel';
 import SearchBar from '../components/SearchBar';
-import SearchProgress from '../components/SearchProgress';
 import StatsDisplay from '../components/StatsDisplay';
 import Panel from '../components/ui/Panel';
 import { cx } from '../components/ui/cx';
@@ -135,17 +134,6 @@ export default function SearchPage() {
 							</div>
 						)}
 					</div>
-					{progressStatus && (
-						<SearchProgress
-							status={progressStatus}
-							submittedQuery={search.submittedQuery}
-							currentLoop={search.currentLoop}
-							currentQuery={search.currentQuery}
-							evalProgress={search.evalProgress}
-							stats={search.stats}
-							error={search.error}
-						/>
-					)}
 				</div>
 			</Panel>
 			{showSearchSurfaces && (
@@ -165,6 +153,17 @@ export default function SearchPage() {
 							label="Search results"
 							loading={showLoadingResults}
 							loadingTitle="Loading live results"
+							searchProgress={
+								progressStatus
+									? {
+											status: progressStatus,
+											currentLoop: search.currentLoop,
+											maxLoops: search.maxLoops,
+											phase: search.phase,
+											error: search.error,
+										}
+									: undefined
+							}
 						/>
 					</div>
 

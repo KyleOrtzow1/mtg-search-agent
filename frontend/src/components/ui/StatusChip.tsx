@@ -3,13 +3,14 @@ import { cx } from './cx';
 
 interface StatusChipProps extends HTMLAttributes<HTMLSpanElement> {
 	children: ReactNode;
-	tone?: 'default' | 'muted' | 'accent' | 'error';
+	tone?: 'default' | 'muted' | 'accent' | 'success' | 'error';
 }
 
 const toneClasses = {
 	default: 'text-on-surface',
 	muted: 'text-on-surface-variant',
 	accent: 'text-secondary',
+	success: 'bg-green-500/15 text-green-300',
 	error: 'text-error',
 };
 
