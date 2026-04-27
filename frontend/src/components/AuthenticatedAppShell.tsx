@@ -25,7 +25,7 @@ export default function AuthenticatedAppShell() {
 
 	return (
 		<div className="flex min-h-full flex-col gap-6">
-			<header className="grid gap-4 rounded-[1.75rem] bg-surface-container-low p-4 shadow-ambient lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center lg:gap-5 sm:p-5">
+			<header className="flex flex-wrap items-center gap-4 rounded-[1.75rem] bg-surface-container-low p-4 shadow-ambient sm:p-5">
 				<div className="min-w-0 grid gap-1">
 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-on-surface-variant">
 						Authenticated workspace
@@ -34,28 +34,25 @@ export default function AuthenticatedAppShell() {
 						<p className="truncate font-display text-xl font-semibold tracking-[-0.02em] text-on-surface sm:text-2xl">
 							MTG Arcane AI Search
 						</p>
-						<p className="hidden text-sm text-on-surface-variant xl:block">
-							Search, revisit previous runs, and manage your workspace from one shared app shell.
-						</p>
 					</div>
 				</div>
 
-				<nav aria-label="Primary" className="min-w-0">
-					<div className="flex flex-wrap items-center gap-2 lg:justify-center">
-						{NAV_ITEMS.map((item) => (
-							<NavLink
-								key={item.to}
-								to={item.to}
-								end={item.end}
-								className={({ isActive }) => navLinkClassName(isActive)}
-							>
-								{item.label}
-							</NavLink>
-						))}
-					</div>
-				</nav>
+				<div className="ml-auto flex flex-wrap items-center gap-3">
+					<nav aria-label="Primary">
+						<div className="flex flex-wrap items-center gap-2">
+							{NAV_ITEMS.map((item) => (
+								<NavLink
+									key={item.to}
+									to={item.to}
+									end={item.end}
+									className={({ isActive }) => navLinkClassName(isActive)}
+								>
+									{item.label}
+								</NavLink>
+							))}
+						</div>
+					</nav>
 
-				<div className="flex flex-wrap items-center gap-3 lg:justify-end">
 					<div className="flex min-w-0 items-center gap-3 rounded-full bg-surface-container-high px-3 py-2">
 						<UserAvatar name={userName} className="h-10 w-10 text-xs" />
 						<div className="min-w-0">
