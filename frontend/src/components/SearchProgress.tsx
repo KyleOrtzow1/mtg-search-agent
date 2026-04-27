@@ -3,10 +3,7 @@ import StatePanel from './ui/StatePanel';
 import StatusChip from './ui/StatusChip';
 import { cx } from './ui/cx';
 
-type SearchProgressProps = Pick<
-	SearchState,
-	'submittedQuery' | 'currentLoop' | 'evalProgress' | 'stats' | 'error'
-> & {
+type SearchProgressProps = Pick<SearchState, 'currentLoop' | 'evalProgress' | 'stats' | 'error'> & {
 	status: Exclude<SearchState['status'], 'idle'>;
 };
 
@@ -47,7 +44,6 @@ const statusMeta = {
 
 export default function SearchProgress({
 	status,
-	submittedQuery,
 	currentLoop,
 	evalProgress,
 	error,
@@ -86,15 +82,6 @@ export default function SearchProgress({
 					Live status
 				</div>
 			</div>
-
-			{submittedQuery && (
-				<div className="grid gap-2 rounded-[1.25rem] bg-surface-container p-4">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-on-surface-variant">
-						Submitted query
-					</p>
-					<p className="text-sm leading-6 text-on-surface">{submittedQuery}</p>
-				</div>
-			)}
 
 			{evalProgress && (
 				<div className="grid gap-3 rounded-[1.25rem] bg-surface-container p-4">
