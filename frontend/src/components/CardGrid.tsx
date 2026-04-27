@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ResultCardItem, ResultSortField, SortDirection } from '../types/results';
 import CardTile from './CardTile';
+import SearchProgress from './SearchProgress';
 import StatePanel from './ui/StatePanel';
 import ToggleChip from './ui/ToggleChip';
 import { cx } from './ui/cx';
+
+interface SearchProgressInfo {
+	status: 'connecting' | 'searching' | 'complete' | 'cancelled' | 'error';
+	currentLoop: number;
+	maxLoops: number;
+	phase: 'generating' | 'searching' | 'evaluating' | null;
+	error: string | null;
+}
 
 interface CardGridProps {
 	cards: ResultCardItem[];
@@ -16,6 +25,7 @@ interface CardGridProps {
 	loading?: boolean;
 	loadingTitle?: string;
 	animateFilteredResults?: boolean;
+	searchProgress?: SearchProgressInfo;
 }
 
 const DISMISS_MS = 450;
@@ -84,6 +94,7 @@ export default function CardGrid({
 	loading = false,
 	loadingTitle = 'Loading result surface',
 	animateFilteredResults = false,
+	searchProgress,
 }: CardGridProps) {
 	const [sortField, setSortField] = useState<ResultSortField>(defaultSortField);
 	const [sortDirection, setSortDirection] = useState<SortDirection>(defaultSortDirection);
@@ -140,7 +151,6 @@ export default function CardGrid({
 		};
 	}, []);
 
-	const pendingCount = cards.filter((card) => card.evaluationState === 'pending').length;
 	const filteredCards = useMemo(
 		() =>
 			cards.filter((card) => {
@@ -168,11 +178,6 @@ export default function CardGrid({
 							<span className="rounded-full bg-surface-container-high px-3 py-2 text-on-surface">
 								Showing {sortedCards.length} of {cards.length}
 							</span>
-							{pendingCount > 0 && (
-								<span className="rounded-full bg-surface-container-high px-3 py-2 text-on-surface-variant">
-									{pendingCount} evaluating
-								</span>
-							)}
 						</div>
 					</div>
 
@@ -197,6 +202,16 @@ export default function CardGrid({
 						</ToggleChip>
 					</div>
 				</div>
+
+				{searchProgress && (
+					<SearchProgress
+						status={searchProgress.status}
+						currentLoop={searchProgress.currentLoop}
+						maxLoops={searchProgress.maxLoops}
+						phase={searchProgress.phase}
+						error={searchProgress.error}
+					/>
+				)}
 			</div>
 
 			{loading && cards.length === 0 && (

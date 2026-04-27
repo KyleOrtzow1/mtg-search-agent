@@ -1,108 +1,118 @@
-import type { SearchState } from '../hooks/useSearch';
 import StatePanel from './ui/StatePanel';
 import StatusChip from './ui/StatusChip';
 import { cx } from './ui/cx';
 
-type SearchProgressProps = Pick<SearchState, 'currentLoop' | 'evalProgress' | 'stats' | 'error'> & {
-	status: Exclude<SearchState['status'], 'idle'>;
-};
+export type SearchProgressPhase = 'generating' | 'searching' | 'evaluating';
+export type SearchProgressStatus = 'connecting' | 'searching' | 'complete' | 'cancelled' | 'error';
+
+interface SearchProgressProps {
+	status: SearchProgressStatus;
+	currentLoop: number;
+	maxLoops: number;
+	phase: SearchProgressPhase | null;
+	error: string | null;
+}
 
 const statusMeta = {
-	connecting: {
-		label: 'Connecting',
-		title: 'Opening the live search channel',
-		description: 'Preparing your workspace and syncing the first query with the backend.',
-		tone: 'accent' as const,
-	},
-	searching: {
-		label: 'Searching',
-		title: 'Evaluating card candidates',
-		description: 'Loop updates, generated queries, and evaluation counts will stream here live.',
-		tone: 'accent' as const,
-	},
-	complete: {
-		label: 'Complete',
-		title: 'Search finished successfully',
-		description: 'The live run has ended and the best matching cards are now available below.',
-		tone: 'default' as const,
-	},
-	cancelled: {
-		label: 'Cancelled',
-		title: 'Search cancelled',
-		description:
-			'The active run was stopped before it completed. Filters remain saved for the next run.',
-		tone: 'muted' as const,
-	},
-	error: {
-		label: 'Error',
-		title: 'Search stopped with an error',
-		description:
-			'The live run could not complete. Review the error below, then adjust the query and retry.',
-		tone: 'error' as const,
-	},
+	connecting: { label: 'Connecting', tone: 'accent' as const },
+	searching: { label: 'Searching', tone: 'accent' as const },
+	complete: { label: 'Complete', tone: 'success' as const },
+	cancelled: { label: 'Cancelled', tone: 'muted' as const },
+	error: { label: 'Error', tone: 'error' as const },
 };
+
+const phaseLabel: Record<SearchProgressPhase, string> = {
+	generating: 'Generating',
+	searching: 'Searching',
+	evaluating: 'Evaluating',
+};
+
+function Spinner() {
+	return (
+		<span
+			aria-hidden="true"
+			className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-green-400/30 border-t-green-400"
+		/>
+	);
+}
 
 export default function SearchProgress({
 	status,
 	currentLoop,
-	evalProgress,
+	maxLoops,
+	phase,
 	error,
 }: SearchProgressProps) {
 	const meta = statusMeta[status];
-	const total = evalProgress?.total ?? 0;
-	const evaluated = evalProgress?.evaluated ?? 0;
-	const progress = total > 0 ? Math.min(100, Math.round((evaluated / total) * 100)) : 0;
-	const role = status === 'error' ? undefined : 'status';
-	const live = status === 'error' ? undefined : 'polite';
+	const isActive = status === 'connecting' || status === 'searching';
+	const dotCount = Math.max(1, maxLoops);
+	const fillPercent =
+		dotCount > 1 ? Math.min(100, Math.max(0, ((currentLoop - 1) / (dotCount - 1)) * 100)) : 0;
+	const activeLabel = phase ? phaseLabel[phase] : status === 'connecting' ? 'Connecting' : null;
 
 	return (
 		<section
-			aria-live={live}
-			className="grid gap-5 border-t border-outline-variant/20 pt-6"
-			role={role}
+			aria-live={status === 'error' ? undefined : 'polite'}
+			className="grid gap-3 border-t border-outline-variant/20 pt-4"
+			role={status === 'error' ? undefined : 'status'}
 		>
-			<div className="flex flex-wrap items-start justify-between gap-4">
-				<div className="grid gap-3">
-					<div className="flex flex-wrap gap-2">
-						<StatusChip tone={meta.tone}>{meta.label}</StatusChip>
-						{currentLoop > 0 && <StatusChip tone="muted">Loop {currentLoop}</StatusChip>}
-						{evalProgress && (
-							<StatusChip tone="accent">
-								{evaluated} / {total} evaluated
-							</StatusChip>
-						)}
-					</div>
-					<div className="grid gap-2">
-						<h2 className="text-xl font-semibold tracking-[-0.02em]">{meta.title}</h2>
-						<p className="max-w-3xl text-sm text-on-surface-variant">{meta.description}</p>
+			<div className="flex items-center gap-4">
+				{/* Left: spinner + active phase label */}
+				<div className="flex w-28 shrink-0 items-center gap-2">
+					{isActive && (
+						<>
+							<Spinner />
+							<span className="text-xs font-semibold uppercase tracking-[0.14em] text-on-surface">
+								{activeLabel}
+							</span>
+						</>
+					)}
+				</div>
+
+				{/* Middle: dot track spread evenly across full width */}
+				<div className="relative flex h-3 min-w-0 flex-1 items-center">
+					<div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-outline-variant/30" />
+					<div
+						className="absolute left-0 top-1/2 h-px -translate-y-1/2 bg-primary/70 transition-[width] duration-700 ease-out"
+						style={{ width: `${fillPercent}%` }}
+					/>
+					<div className="relative flex w-full justify-between">
+						{Array.from({ length: dotCount }, (_, i) => {
+							const loopNum = i + 1;
+							const isPast = loopNum < currentLoop;
+							const isCurrent = loopNum === currentLoop && currentLoop > 0;
+							const isFuture = loopNum > currentLoop;
+							const isCurrentActive = isCurrent && isActive;
+							const isCurrentDone = isCurrent && !isActive;
+
+							return (
+								<span
+									key={`loop-${loopNum}`}
+									className="relative flex h-3 w-3 items-center justify-center"
+								>
+									{isCurrentActive && (
+										<span className="absolute inline-flex h-3 w-3 animate-ping rounded-full bg-green-400 opacity-50" />
+									)}
+									<span
+										className={cx(
+											'relative inline-flex h-3 w-3 rounded-full border transition-colors duration-500',
+											isPast && 'border-primary bg-primary',
+											isCurrentActive && 'border-green-400 bg-green-400',
+											isCurrentDone && 'border-primary bg-primary',
+											isFuture && 'border-outline-variant/50 bg-surface-container'
+										)}
+									/>
+								</span>
+							);
+						})}
 					</div>
 				</div>
 
-				<div className="rounded-full border border-outline-variant/20 bg-surface-container px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-on-surface-variant">
-					Live status
+				{/* Right: status chip */}
+				<div className="shrink-0">
+					<StatusChip tone={meta.tone}>{meta.label}</StatusChip>
 				</div>
 			</div>
-
-			{evalProgress && (
-				<div className="grid gap-3 rounded-[1.25rem] bg-surface-container p-4">
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<p className="text-sm font-semibold text-on-surface">Evaluation progress</p>
-						<p className="text-xs uppercase tracking-[0.14em] text-on-surface-variant">
-							{progress}% complete
-						</p>
-					</div>
-					<div className="h-2 overflow-hidden rounded-full bg-surface-container-highest">
-						<div
-							aria-hidden="true"
-							className={cx(
-								'h-full rounded-full bg-[linear-gradient(90deg,_rgb(208_149_255_/_0.85),_rgb(0_244_254_/_0.95))] transition-[width] duration-300',
-								progress === 0 && 'min-w-0'
-							)}
-							style={{ width: `${progress}%` }}
-						/>
-					</div>
-				</div>
-			)}
 
 			{error && (
 				<StatePanel compact title="Search error" variant="error">

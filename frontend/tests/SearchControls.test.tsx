@@ -6,7 +6,7 @@ import FilterPanel from '../src/components/FilterPanel';
 import SearchBar from '../src/components/SearchBar';
 import SearchProgress from '../src/components/SearchProgress';
 import { useSearch } from '../src/hooks/useSearch';
-import type { EvalStats, FilterState } from '../src/types/generated';
+import type { FilterState } from '../src/types/generated';
 import { createSearchWebSocket } from '../src/api/websocket';
 
 vi.mock('../src/api/websocket', () => ({
@@ -19,20 +19,6 @@ const DEFAULT_FILTERS: FilterState = {
 	maxCmc: null,
 	cardTypes: [],
 	colorFilterMode: 'identity',
-};
-
-const DEFAULT_STATS: EvalStats = {
-	total_returned: 48,
-	new_cards_evaluated: 20,
-	cache_hit_count: 28,
-	relevant_count: 12,
-	relevant_percentage: 0.25,
-	avg_score_relevant: 8.2,
-	avg_score_top_10_pct: 9.1,
-	score_distribution: { '8-10': 12 },
-	avg_cmc_relevant: 2.7,
-	color_distribution: { U: 8, B: 4 },
-	type_breakdown: { Creature: 7, Instant: 5 },
 };
 
 function FilterHarness({ isSearching = false }: { isSearching?: boolean }) {
@@ -115,59 +101,50 @@ describe('search controls', () => {
 		expect(readFilters().cardTypes).toEqual(['Creature']);
 	});
 
-	it('renders clear live status details while searching', () => {
+	it('renders the active phase label and status while searching', () => {
 		render(
 			<SearchProgress
 				status="searching"
-				submittedQuery="flash creatures"
 				currentLoop={2}
-				currentQuery="ci<=u legal:modern t:creature"
-				evalProgress={{ evaluated: 12, total: 48 }}
-				stats={null}
+				maxLoops={5}
+				phase="evaluating"
 				error={null}
 			/>
 		);
 
-		expect(screen.getByText('Evaluating card candidates')).toBeInTheDocument();
-		expect(screen.getByText('flash creatures')).toBeInTheDocument();
-		expect(screen.getByText('ci<=u legal:modern t:creature')).toBeInTheDocument();
-		expect(screen.getByText('12 / 48 evaluated')).toBeInTheDocument();
-		expect(screen.getByText('25% complete')).toBeInTheDocument();
+		expect(screen.getByText('Evaluating')).toBeInTheDocument();
+		expect(screen.getByText('Searching')).toBeInTheDocument();
 	});
 
 	it.each([
-		['cancelled', 'Search cancelled'],
-		['complete', 'Search finished successfully'],
-	] as const)('renders %s state copy', (status, heading) => {
+		['cancelled', 'Cancelled'],
+		['complete', 'Complete'],
+	] as const)('renders %s state copy', (status, label) => {
 		render(
 			<SearchProgress
 				status={status}
-				submittedQuery="flash creatures"
 				currentLoop={0}
-				currentQuery={null}
-				evalProgress={null}
-				stats={status === 'complete' ? DEFAULT_STATS : null}
+				maxLoops={5}
+				phase={null}
 				error={null}
 			/>
 		);
 
-		expect(screen.getByText(heading)).toBeInTheDocument();
+		expect(screen.getByText(label)).toBeInTheDocument();
 	});
 
 	it('renders the error state clearly', () => {
 		render(
 			<SearchProgress
 				status="error"
-				submittedQuery="flash creatures"
 				currentLoop={1}
-				currentQuery={null}
-				evalProgress={null}
-				stats={null}
+				maxLoops={5}
+				phase={null}
 				error="Network error reaching Scryfall"
 			/>
 		);
 
-		expect(screen.getByText('Search stopped with an error')).toBeInTheDocument();
+		expect(screen.getByText('Error')).toBeInTheDocument();
 		expect(screen.getByRole('alert')).toHaveTextContent('Network error reaching Scryfall');
 	});
 
