@@ -11,7 +11,9 @@ from app.models.search_session import SearchSession as SearchSessionModel
 from app.schemas.card import CardResult
 from app.schemas.filters import FilterState
 from app.schemas.history import PaginatedResponse, SearchResultItem, SearchSessionSummary
+from app.schemas.search import EvalStats
 from app.schemas.usage import SearchUsage
+from app.search.stats import compute_stats_from_card_results
 
 router = APIRouter(prefix="/api/search", tags=["history"])
 
@@ -131,6 +133,61 @@ async def list_session_cards(
         limit=limit,
         offset=offset,
     )
+
+
+def _search_result_to_card_result(row: SearchResult) -> CardResult:
+    return CardResult.model_validate(
+        {
+            "id": row.card_id,
+            "name": row.name,
+            "mana_cost": row.mana_cost,
+            "type_line": row.type_line,
+            "oracle_text": row.oracle_text,
+            "colors": row.colors,
+            "color_identity": row.color_identity,
+            "cmc": row.cmc,
+            "power": row.power,
+            "toughness": row.toughness,
+            "loyalty": row.loyalty,
+            "image_uris": row.image_uris,
+            "card_faces": row.card_faces or [],
+            "power_score": row.power_score,
+            "relevant": row.relevant,
+            "reasoning": row.reasoning,
+        }
+    )
+
+
+@router.get("/{session_id}/stats", response_model=EvalStats)
+async def get_session_stats(
+    session_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> EvalStats:
+    """Return aggregated EvalStats for a completed session.
+
+    Fast path: returns the stats column written at search completion.
+    Lazy backfill: for sessions that predate the eval_stats column, loads
+    persisted SearchResult rows, computes stats, persists them on the session,
+    and returns. The slow path runs at most once per legacy session.
+    """
+    session = await db.scalar(select(SearchSessionModel).where(SearchSessionModel.id == session_id))
+    if session is None or session.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+    if session.eval_stats is not None:
+        return EvalStats.model_validate(session.eval_stats)
+
+    rows = (
+        await db.scalars(select(SearchResult).where(SearchResult.session_id == session_id))
+    ).all()
+    card_results = [_search_result_to_card_result(r) for r in rows]
+    stats = compute_stats_from_card_results(card_results)
+
+    session.eval_stats = stats.model_dump()
+    await db.commit()
+
+    return stats
 
 
 @router.get("/{session_id}/usage", response_model=SearchUsage)

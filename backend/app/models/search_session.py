@@ -48,3 +48,4 @@ class SearchSession(Base):
     usage_stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eval_stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
