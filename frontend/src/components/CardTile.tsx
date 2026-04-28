@@ -14,7 +14,11 @@ export default function CardTile({ card, isRejecting = false }: CardTileProps) {
 	const safeFaceIndex = hasMultipleFaces ? Math.min(activeFace, faces.length - 1) : 0;
 	const activeFaceData = hasMultipleFaces ? faces[safeFaceIndex] : undefined;
 
-	const imageUrl = activeFaceData?.image_uris?.small ?? card.image_uris?.small;
+	const imageUrl =
+		activeFaceData?.image_uris?.small ??
+		activeFaceData?.image_uris?.normal ??
+		card.image_uris?.small ??
+		card.image_uris?.normal;
 	const displayName = activeFaceData?.name ?? card.name;
 	const scoreLabel = card.power_score?.toFixed(1).replace(/\.0$/, '') ?? null;
 	const isPending = card.evaluationState === 'pending';
@@ -27,6 +31,8 @@ export default function CardTile({ card, isRejecting = false }: CardTileProps) {
 				isRejecting && 'border-error/50 bg-error/5 opacity-55 saturate-50'
 			)}
 		>
+			<h3 className="sr-only">{displayName}</h3>
+
 			{scoreLabel && (
 				<div className="absolute right-2 top-2 z-20">
 					<div
