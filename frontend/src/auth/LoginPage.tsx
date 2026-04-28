@@ -38,11 +38,11 @@ export default function LoginPage() {
 				<Panel className="grid w-full gap-4 rounded-[1.75rem]" padding="lg">
 					<div className="flex justify-start">
 						<span className="inline-flex rounded-full bg-surface-container-high px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-secondary">
-							MTG Arcane AI Search
+							Oracle Search
 						</span>
 					</div>
 					<SectionHeader
-						description="Hang tight while we reconnect you to the MTG Arcane AI Search workspace."
+						description="Hang tight while we reconnect you to Oracle Search."
 						eyebrow="Restoring session"
 						title="Checking your saved sign-in"
 						titleAs="h1"
@@ -89,11 +89,11 @@ export default function LoginPage() {
 			<Panel className="grid w-full gap-6 rounded-[1.75rem]" padding="lg">
 				<div className="flex justify-start">
 					<span className="inline-flex rounded-full bg-surface-container-high px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-secondary">
-						MTG Arcane AI Search
+						Oracle Search
 					</span>
 				</div>
 				<SectionHeader
-					description="Use your Google account to access the MTG Arcane AI Search workspace."
+					description="Use your Google account to access Oracle Search."
 					eyebrow="Closed beta"
 					title="Sign in"
 					titleAs="h1"

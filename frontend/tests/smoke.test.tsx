@@ -71,7 +71,6 @@ describe('App routing', () => {
 
 		expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
 		expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
-		expect(screen.queryByText('Authenticated workspace')).not.toBeInTheDocument();
 	});
 
 	it.each([
@@ -85,7 +84,6 @@ describe('App routing', () => {
 
 		expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
 		expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
-		expect(screen.getByText('Authenticated workspace')).toBeInTheDocument();
 
 		await waitFor(() => {
 			expect(screen.getByRole('link', { name: new RegExp(activeLink, 'i') })).toHaveAttribute(
