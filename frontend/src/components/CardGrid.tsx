@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ResultCardItem, ResultSortField, SortDirection } from '../types/results';
+import CardDetailModal from './CardDetailModal';
 import CardTile from './CardTile';
 import SearchProgress from './SearchProgress';
 import StatePanel from './ui/StatePanel';
@@ -89,6 +90,7 @@ export default function CardGrid({
 	const [sortDirection, setSortDirection] = useState<SortDirection>(defaultSortDirection);
 	const [relevantOnly, setRelevantOnly] = useState(defaultRelevantOnly);
 	const [dismissingIds, setDismissingIds] = useState<string[]>([]);
+	const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
 	const previousStatesRef = useRef<Record<string, ResultCardItem['evaluationState']>>({});
 	const timeoutIdsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
@@ -154,6 +156,7 @@ export default function CardGrid({
 		() => sortCards(filteredCards, sortField, sortDirection),
 		[filteredCards, sortDirection, sortField]
 	);
+	const selectedCard = selectedCardId ? cards.find((card) => card.id === selectedCardId) : null;
 
 	return (
 		<section className="grid gap-4">
@@ -238,10 +241,18 @@ export default function CardGrid({
 							)}
 							key={card.id}
 						>
-							<CardTile card={card} isRejecting={dismissingIds.includes(card.id)} />
+							<CardTile
+								card={card}
+								isRejecting={dismissingIds.includes(card.id)}
+								onOpenDetails={(selected) => setSelectedCardId(selected.id)}
+							/>
 						</div>
 					))}
 				</div>
+			)}
+
+			{selectedCard && (
+				<CardDetailModal card={selectedCard} onClose={() => setSelectedCardId(null)} />
 			)}
 		</section>
 	);
