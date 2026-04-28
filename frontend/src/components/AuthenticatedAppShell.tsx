@@ -26,15 +26,10 @@ export default function AuthenticatedAppShell() {
 	return (
 		<div className="flex min-h-full flex-col gap-6">
 			<header className="flex flex-wrap items-center gap-4 rounded-[1.75rem] bg-surface-container-low p-4 shadow-ambient sm:p-5">
-				<div className="min-w-0 grid gap-1">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-on-surface-variant">
-						Authenticated workspace
+				<div className="min-w-0">
+					<p className="truncate font-display text-xl font-semibold tracking-[-0.02em] text-on-surface sm:text-2xl">
+						Oracle Search
 					</p>
-					<div className="min-w-0">
-						<p className="truncate font-display text-xl font-semibold tracking-[-0.02em] text-on-surface sm:text-2xl">
-							MTG Arcane AI Search
-						</p>
-					</div>
 				</div>
 
 				<div className="ml-auto flex flex-wrap items-center gap-3">
