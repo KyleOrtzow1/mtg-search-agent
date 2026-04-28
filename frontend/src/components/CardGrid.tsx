@@ -64,21 +64,10 @@ function sortCards(
 function LoadingTile({ index }: { index: number }) {
 	return (
 		<div
-			className="overflow-hidden rounded-2xl border border-outline-variant/15 bg-surface-container-low shadow-ambient"
+			className="overflow-hidden rounded-xl border border-outline-variant/15 bg-surface-container-low shadow-ambient"
 			key={`loading-tile-${index}`}
 		>
-			<div className="aspect-[3/4] animate-pulse bg-gradient-to-br from-primary/8 via-surface-container-high to-secondary/8" />
-			<div className="grid gap-3 p-4">
-				<div className="h-5 w-3/4 animate-pulse rounded bg-surface-container-high" />
-				<div className="h-4 w-1/3 animate-pulse rounded bg-surface-container-high" />
-				<div className="flex gap-2">
-					<div className="h-7 w-20 animate-pulse rounded-full bg-surface-container-high" />
-					<div className="h-7 w-24 animate-pulse rounded-full bg-surface-container-high" />
-				</div>
-				<div className="h-4 w-full animate-pulse rounded bg-surface-container-high" />
-				<div className="h-4 w-5/6 animate-pulse rounded bg-surface-container-high" />
-				<div className="h-20 animate-pulse rounded-xl bg-surface-container-high" />
-			</div>
+			<div className="aspect-[5/7] animate-pulse bg-gradient-to-br from-primary/8 via-surface-container-high to-secondary/8" />
 		</div>
 	);
 }
@@ -219,7 +208,7 @@ export default function CardGrid({
 					<StatePanel title={loadingTitle} variant="loading">
 						Preparing the shared results surface.
 					</StatePanel>
-					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+					<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8">
 						{LOADING_TILE_KEYS.map((key, index) => (
 							<LoadingTile index={index} key={key} />
 						))}
@@ -240,7 +229,7 @@ export default function CardGrid({
 			)}
 
 			{sortedCards.length > 0 && (
-				<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8">
 					{sortedCards.map((card) => (
 						<div
 							className={cx(

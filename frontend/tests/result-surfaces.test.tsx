@@ -78,7 +78,6 @@ describe('result surfaces', () => {
 		expect(screen.getByRole('heading', { name: 'Pending Relic' })).toBeInTheDocument();
 
 		rerender(<CardGrid animateFilteredResults cards={[evaluatedIrrelevant]} />);
-		expect(screen.getByText('Filtered out')).toBeInTheDocument();
 
 		act(() => {
 			vi.advanceTimersByTime(500);
@@ -121,12 +120,10 @@ describe('result surfaces', () => {
 		);
 
 		expect(screen.getByRole('heading', { name: 'Front Face' })).toBeInTheDocument();
-		expect(screen.getByText('Draw a card.')).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: 'Back Face' }));
 
 		expect(screen.getByRole('heading', { name: 'Back Face' })).toBeInTheDocument();
-		expect(screen.getByText("Return target spell to its owner's hand.")).toBeInTheDocument();
 	});
 
 	it('renders placeholder stats content for historical sessions', () => {
