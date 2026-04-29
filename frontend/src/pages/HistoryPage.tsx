@@ -6,15 +6,9 @@ import StatsDisplay from '../components/StatsDisplay';
 import Button from '../components/ui/Button';
 import Panel from '../components/ui/Panel';
 import SectionHeader from '../components/ui/SectionHeader';
-import StatBlock from '../components/ui/StatBlock';
 import StatePanel from '../components/ui/StatePanel';
 import StatusChip from '../components/ui/StatusChip';
-import type {
-	EvalStats,
-	FilterState,
-	SearchResultItem,
-	SearchSessionSummary,
-} from '../types/generated';
+import type { EvalStats, SearchResultItem, SearchSessionSummary } from '../types/generated';
 import type { ResultCardItem } from '../types/results';
 import type { PaginatedResponse } from '../types/utils';
 
@@ -25,14 +19,6 @@ const DATE_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
 	timeStyle: 'short',
 });
 const RELATIVE_TIME_FORMATTER = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-const COLOR_LABELS: Record<string, string> = {
-	W: 'White',
-	U: 'Blue',
-	B: 'Black',
-	R: 'Red',
-	G: 'Green',
-	C: 'Colorless',
-};
 
 function toHistoryResultCard(item: SearchResultItem, insertionIndex: number): ResultCardItem {
 	return {
@@ -99,38 +85,6 @@ function statusTone(status: SearchSessionSummary['status']): 'accent' | 'muted' 
 function formatCost(value: number | null | undefined): string {
 	if (value === null || value === undefined) return 'Not tracked';
 	return `$${value.toFixed(4)}`;
-}
-
-function summarizeFilters(filters: FilterState): string[] {
-	const summary: string[] = [];
-	const colors = filters.colors ?? [];
-	const cardTypes = filters.cardTypes ?? [];
-
-	if (colors.length > 0) {
-		summary.push(
-			colors.length <= 2
-				? colors.map((color) => COLOR_LABELS[color] ?? color).join(' / ')
-				: `${colors.length} colors`
-		);
-	}
-
-	if (filters.format) {
-		summary.push(filters.format.charAt(0).toUpperCase() + filters.format.slice(1));
-	}
-
-	if (filters.maxCmc !== null && filters.maxCmc !== undefined) {
-		summary.push(`CMC <= ${filters.maxCmc}`);
-	}
-
-	if (cardTypes.length > 0) {
-		summary.push(cardTypes.length <= 2 ? cardTypes.join(' / ') : `${cardTypes.length} card types`);
-	}
-
-	if ((filters.colorFilterMode ?? 'identity') === 'color') {
-		summary.push('Color match');
-	}
-
-	return summary;
 }
 
 interface SessionRailItemProps {
@@ -309,9 +263,6 @@ export default function HistoryPage() {
 			});
 	}
 
-	const selectedFilterSummary = selected ? summarizeFilters(selected.filters) : [];
-	const selectedPreviewNames =
-		selected?.top_card_previews.slice(0, 4).map((card) => card.name) ?? [];
 	const hasSessions = sessions.length > 0;
 
 	return (
@@ -414,100 +365,28 @@ export default function HistoryPage() {
 										titleAs="h2"
 									/>
 
-									<div className="flex flex-wrap gap-2">
-										<StatusChip tone={statusTone(selected.status)}>
-											{formatStatusLabel(selected.status)}
-										</StatusChip>
-										<StatusChip tone="muted">{formatRelativeTime(selected.created_at)}</StatusChip>
-										{selected.total_tokens !== null && selected.total_tokens !== undefined && (
-											<StatusChip tone="muted">
-												{selected.total_tokens.toLocaleString()} tokens
-											</StatusChip>
-										)}
-										{selected.total_cost_usd !== null && selected.total_cost_usd !== undefined && (
-											<StatusChip tone="muted">{formatCost(selected.total_cost_usd)}</StatusChip>
-										)}
-									</div>
-
-									<dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-										<StatBlock
-											label="Loops completed"
-											value={
-												<span className="font-display text-2xl font-semibold tracking-[-0.02em] text-on-surface">
-													{selected.loops_completed}
-												</span>
-											}
-										/>
-										<StatBlock
-											label="Cards evaluated"
-											value={
-												<span className="font-display text-2xl font-semibold tracking-[-0.02em] text-on-surface">
-													{selected.total_cards_evaluated.toLocaleString()}
-												</span>
-											}
-										/>
-										<StatBlock
-											label="Status"
-											value={
-												<span className="font-semibold text-on-surface">
-													{formatStatusLabel(selected.status)}
-												</span>
-											}
-										/>
-										<StatBlock
-											label="Finished"
-											value={
-												selected.completed_at
-													? formatDateTime(selected.completed_at)
-													: 'Not recorded'
-											}
-										/>
-									</dl>
-
-									<div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-										<div className="grid gap-3 rounded-xl bg-surface-container-high p-4">
-											<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
-												Filters
-											</p>
-											{selectedFilterSummary.length > 0 ? (
-												<div className="flex flex-wrap gap-2">
-													{selectedFilterSummary.map((label) => (
-														<StatusChip className="px-2.5 py-1 text-xs" key={label} tone="muted">
-															{label}
-														</StatusChip>
-													))}
-												</div>
-											) : (
-												<p className="text-sm text-on-surface-variant">
-													No filters were saved for this run.
-												</p>
+									{((selected.total_tokens !== null && selected.total_tokens !== undefined) ||
+										(selected.total_cost_usd !== null &&
+											selected.total_cost_usd !== undefined)) && (
+										<div className="flex flex-wrap gap-2">
+											{selected.total_tokens !== null && selected.total_tokens !== undefined && (
+												<StatusChip tone="muted">
+													{selected.total_tokens.toLocaleString()} tokens
+												</StatusChip>
 											)}
+											{selected.total_cost_usd !== null &&
+												selected.total_cost_usd !== undefined && (
+													<StatusChip tone="muted">
+														{formatCost(selected.total_cost_usd)}
+													</StatusChip>
+												)}
 										</div>
-
-										<div className="grid gap-3 rounded-xl bg-surface-container-high p-4">
-											<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
-												Preview leaders
-											</p>
-											{selectedPreviewNames.length > 0 ? (
-												<div className="flex flex-wrap gap-2">
-													{selectedPreviewNames.map((name) => (
-														<StatusChip className="px-2.5 py-1 text-xs" key={name} tone="accent">
-															{name}
-														</StatusChip>
-													))}
-												</div>
-											) : (
-												<p className="text-sm text-on-surface-variant">
-													No preview leaders were recorded for this session.
-												</p>
-											)}
-										</div>
-									</div>
+									)}
 								</>
 							) : (
 								<>
 									<SectionHeader
-										description="Pick one of the recent logs to load its cards, inspect filters, and browse the saved record surface."
+										description="Pick one of the recent logs to load its cards and browse the saved record surface."
 										eyebrow="Viewing area"
 										title="Select a session"
 										titleAs="h2"
