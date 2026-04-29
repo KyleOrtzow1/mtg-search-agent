@@ -60,31 +60,21 @@ function formatRelativeTime(value: string): string {
 	return RELATIVE_TIME_FORMATTER.format(diffDays, 'day');
 }
 
-function formatStatusLabel(status: SearchSessionSummary['status']): string {
-	switch (status) {
-		case 'completed':
-			return 'Completed';
-		case 'cancelled':
-			return 'Cancelled';
-		case 'error':
-			return 'Error';
-	}
-}
-
-function statusTone(status: SearchSessionSummary['status']): 'accent' | 'muted' | 'error' {
-	switch (status) {
-		case 'completed':
-			return 'accent';
-		case 'cancelled':
-			return 'muted';
-		case 'error':
-			return 'error';
-	}
-}
-
 function formatCost(value: number | null | undefined): string {
 	if (value === null || value === undefined) return 'Not tracked';
 	return `$${value.toFixed(4)}`;
+}
+
+function getPreviewImageUrl(
+	card: SearchSessionSummary['top_card_previews'][number]
+): string | null {
+	return (
+		card.image_uris?.small ??
+		card.card_faces?.find((face) => face.image_uris?.small)?.image_uris?.small ??
+		card.image_uris?.normal ??
+		card.card_faces?.find((face) => face.image_uris?.normal)?.image_uris?.normal ??
+		null
+	);
 }
 
 interface SessionRailItemProps {
@@ -94,52 +84,46 @@ interface SessionRailItemProps {
 }
 
 function SessionRailItem({ isSelected, onSelect, session }: SessionRailItemProps) {
-	const previewNames = session.top_card_previews.slice(0, 3).map((card) => card.name);
+	const previewImages = session.top_card_previews
+		.slice(0, 3)
+		.map((card) => ({ id: card.id, imageUrl: getPreviewImageUrl(card) }))
+		.filter((preview): preview is { id: string; imageUrl: string } => Boolean(preview.imageUrl));
 
 	return (
 		<li>
 			<Button
 				aria-pressed={isSelected}
 				className={[
-					'w-full justify-start rounded-[1.25rem] border bg-none p-4 text-left shadow-none transition',
+					'w-full justify-start rounded-xl border bg-none px-3 py-2 text-left shadow-none transition',
 					isSelected
 						? 'border-primary/35 bg-surface-container-high text-on-surface shadow-ambient'
-						: 'border-outline-variant/14 bg-surface-container text-on-surface-variant hover:border-primary/20 hover:bg-surface-container-high hover:text-on-surface',
+						: 'border-transparent bg-transparent text-on-surface-variant hover:border-outline-variant/18 hover:bg-surface-container-high hover:text-on-surface',
 				].join(' ')}
 				type="button"
 				onClick={() => onSelect(session)}
 			>
-				<div className="grid w-full gap-3">
-					<div className="flex items-start justify-between gap-3">
-						<div className="min-w-0 grid gap-1">
-							<p className="line-clamp-2 text-sm font-semibold sm:text-base">
-								{session.query_text}
-							</p>
-							<p className="text-xs text-on-surface-variant">
-								Opened {formatDateTime(session.created_at)}
-							</p>
-						</div>
-						<span className="shrink-0 text-[11px] font-medium uppercase tracking-[0.12em] text-on-surface-variant">
-							{formatRelativeTime(session.created_at)}
-						</span>
-					</div>
-
-					<div className="flex flex-wrap gap-2">
-						<StatusChip className="px-2.5 py-1 text-xs" tone={statusTone(session.status)}>
-							{formatStatusLabel(session.status)}
-						</StatusChip>
-						<StatusChip className="px-2.5 py-1 text-xs" tone="muted">
-							{session.loops_completed} loops
-						</StatusChip>
-						<StatusChip className="px-2.5 py-1 text-xs" tone="muted">
-							{session.total_cards_evaluated} cards
-						</StatusChip>
-					</div>
-
-					{previewNames.length > 0 && (
-						<p className="line-clamp-2 text-xs text-on-surface-variant">
-							Leads: {previewNames.join(' · ')}
+				<div className="flex w-full items-center gap-3">
+					<div className="min-w-0 flex-1">
+						<p className="line-clamp-2 text-sm font-semibold leading-snug text-on-surface sm:text-[0.95rem]">
+							{session.query_text}
 						</p>
+						<p className="mt-0.5 text-xs leading-tight text-on-surface-variant">
+							{formatRelativeTime(session.created_at)}
+						</p>
+					</div>
+
+					{previewImages.length > 0 && (
+						<div className="flex shrink-0 -space-x-1.5" aria-hidden="true">
+							{previewImages.map((preview) => (
+								<img
+									alt=""
+									className="h-10 w-7 rounded-[0.22rem] border border-outline-variant/35 bg-surface-container-high object-cover shadow-sm"
+									key={preview.id}
+									loading="lazy"
+									src={preview.imageUrl}
+								/>
+							))}
+						</div>
 					)}
 				</div>
 			</Button>
@@ -276,23 +260,22 @@ export default function HistoryPage() {
 			<div className="grid gap-6 xl:grid-cols-[18rem_minmax(0,1fr)] xl:items-start">
 				<Panel
 					as="section"
-					className="flex flex-col gap-4 rounded-[1.5rem] xl:sticky xl:top-6 xl:max-h-[calc(100vh-8rem)]"
-					padding="lg"
+					className="flex flex-col gap-3 rounded-[1.5rem] xl:sticky xl:top-6 xl:max-h-[calc(100vh-8rem)]"
+					padding="md"
 				>
-					<SectionHeader
-						description="Browse recent runs, reopen their evaluated record sets, and inspect session-level metadata."
-						eyebrow="Recent logs"
-						title="Recent sessions"
-						titleAs="h2"
-					/>
-
-					{hasSessions && (
-						<div className="flex flex-wrap gap-2">
-							<StatusChip className="px-2.5 py-1 text-xs" tone="muted">
-								Showing {sessions.length} of {historyTotal}
-							</StatusChip>
+					<div className="flex items-start justify-between gap-3">
+						<div className="min-w-0 grid gap-1">
+							<p className="text-xs font-semibold uppercase tracking-[0.16em] text-on-surface-variant">
+								Recent logs
+							</p>
+							<h2 className="text-xl">Recent sessions</h2>
 						</div>
-					)}
+						{hasSessions && (
+							<StatusChip className="shrink-0 px-2.5 py-1 text-xs" tone="muted">
+								{sessions.length}/{historyTotal}
+							</StatusChip>
+						)}
+					</div>
 
 					{loadingHistory && !hasSessions && (
 						<StatePanel title="Loading history" variant="loading">
@@ -318,7 +301,7 @@ export default function HistoryPage() {
 
 					{hasSessions && (
 						<div className="min-h-0 flex-1 overflow-y-auto pr-1 xl:-mr-2 xl:pr-2 xl:overscroll-contain">
-							<ul className="grid gap-3">
+							<ul className="grid gap-1.5">
 								{sessions.map((session) => (
 									<SessionRailItem
 										isSelected={selected?.id === session.id}

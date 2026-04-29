@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { ResultCardItem } from '../types/results';
 import StatusChip from './ui/StatusChip';
 import { cx } from './ui/cx';
@@ -70,6 +71,7 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
 	const [activeFace, setActiveFace] = useState(0);
 	const titleId = useId();
 	const descriptionId = useId();
+	const dialogRef = useRef<HTMLDialogElement>(null);
 	const closeButtonRef = useRef<HTMLButtonElement>(null);
 	const faces = card.card_faces ?? [];
 	const hasMultipleFaces = faces.length > 1;
@@ -83,41 +85,49 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
 	const detailRows = buildDetailRows(card);
 
 	useEffect(() => {
+		const dialog = dialogRef.current;
+		if (!dialog) return;
+
+		if (!dialog.open) {
+			if (typeof dialog.showModal === 'function') dialog.showModal();
+			else dialog.setAttribute('open', '');
+		}
+
 		closeButtonRef.current?.focus();
+
+		return () => {
+			if (!dialog.open) return;
+			if (typeof dialog.close === 'function') dialog.close();
+			else dialog.removeAttribute('open');
+		};
 	}, []);
 
 	useEffect(() => {
 		const previousOverflow = document.body.style.overflow;
 		document.body.style.overflow = 'hidden';
 
-		function handleKeyDown(event: KeyboardEvent) {
-			if (event.key === 'Escape') onClose();
-		}
-
-		document.addEventListener('keydown', handleKeyDown);
-
 		return () => {
 			document.body.style.overflow = previousOverflow;
-			document.removeEventListener('keydown', handleKeyDown);
 		};
-	}, [onClose]);
+	}, []);
 
-	function handleBackdropClick(event: MouseEvent<HTMLDivElement>) {
+	function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
 		if (event.target === event.currentTarget) onClose();
 	}
 
-	return (
-		<div
-			className="fixed inset-0 z-50 overflow-y-auto bg-surface-container-lowest/80 p-3 backdrop-blur-md sm:p-6"
+	return createPortal(
+		<dialog
+			aria-describedby={descriptionId}
+			aria-labelledby={titleId}
+			className="fixed inset-0 z-50 m-0 h-dvh w-screen max-h-none max-w-none overflow-y-auto border-0 bg-surface-container-lowest/80 p-3 text-left text-on-surface backdrop:bg-transparent backdrop:backdrop-blur-md focus:outline-none sm:p-6"
+			ref={dialogRef}
 			onMouseDown={handleBackdropClick}
+			onCancel={(event) => {
+				event.preventDefault();
+				onClose();
+			}}
 		>
-			<dialog
-				aria-describedby={descriptionId}
-				aria-labelledby={titleId}
-				aria-modal="true"
-				className="mx-auto my-3 grid w-full max-w-6xl overflow-hidden rounded-[1.75rem] border border-outline-variant/25 bg-surface-container-low p-0 text-left text-on-surface shadow-[0_24px_80px_rgb(0_0_0_/_0.55)] sm:my-6"
-				open
-			>
+			<div className="mx-auto my-3 grid w-full max-w-6xl overflow-hidden rounded-[1.75rem] border border-outline-variant/25 bg-surface-container-low p-0 text-left text-on-surface shadow-[0_24px_80px_rgb(0_0_0_/_0.55)] sm:my-6">
 				<div className="flex items-start justify-between gap-4 border-b border-outline-variant/16 p-4 sm:p-6">
 					<div className="min-w-0 grid gap-2">
 						<p
@@ -240,7 +250,8 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
 						</section>
 					</div>
 				</div>
-			</dialog>
-		</div>
+			</div>
+		</dialog>,
+		document.body
 	);
 }
