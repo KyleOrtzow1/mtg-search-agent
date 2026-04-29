@@ -58,7 +58,7 @@ function makePreviewCard(
 		power: null,
 		toughness: null,
 		loyalty: null,
-		image_uris: null,
+		image_uris: { small: 'https://example.com/preview-1-small.jpg' },
 		card_faces: undefined,
 		power_score: 9.4,
 		relevant: true,
@@ -181,6 +181,57 @@ describe('History page', () => {
 
 		expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load search history.');
 		expect(screen.getByRole('heading', { name: 'Select a session' })).toBeInTheDocument();
+	});
+
+	it('renders compact session rows with thumbnails and without session metadata chips', async () => {
+		const session = makeSession({
+			top_card_previews: [
+				makePreviewCard({
+					id: 'preview-1',
+					name: 'Shadow-Core Infiltrator',
+					image_uris: {
+						small: 'https://example.com/shadow-core-small.jpg',
+						normal: 'https://example.com/shadow-core-normal.jpg',
+					},
+				}),
+				makePreviewCard({
+					id: 'preview-2',
+					name: 'Mana-Vault Siphon',
+					image_uris: { small: 'https://example.com/mana-vault-small.jpg' },
+				}),
+				makePreviewCard({
+					id: 'preview-3',
+					name: 'Spectral Galleon',
+					image_uris: { small: 'https://example.com/spectral-galleon-small.jpg' },
+				}),
+				makePreviewCard({
+					id: 'preview-4',
+					name: 'Fourth Card',
+					image_uris: { small: 'https://example.com/fourth-card-small.jpg' },
+				}),
+			],
+		});
+
+		renderHistory(
+			buildFetchMock({
+				historyPages: {
+					0: { items: [session], total: 1 },
+				},
+			})
+		);
+
+		const row = await screen.findByRole('button', { name: /Aggro Dimir synergies/i });
+		const thumbnails = Array.from(row.querySelectorAll('img'));
+
+		expect(thumbnails).toHaveLength(3);
+		expect(thumbnails[0]).toHaveAttribute('src', 'https://example.com/shadow-core-small.jpg');
+		expect(thumbnails[1]).toHaveAttribute('src', 'https://example.com/mana-vault-small.jpg');
+		expect(thumbnails[2]).toHaveAttribute('src', 'https://example.com/spectral-galleon-small.jpg');
+		expect(screen.queryByText('Completed')).not.toBeInTheDocument();
+		expect(screen.queryByText('3 loops')).not.toBeInTheDocument();
+		expect(screen.queryByText('28 cards')).not.toBeInTheDocument();
+		expect(screen.queryByText(/Leads:/i)).not.toBeInTheDocument();
+		expect(screen.queryByText('Shadow-Core Infiltrator')).not.toBeInTheDocument();
 	});
 
 	it('loads more sessions and more cards for the selected session', async () => {
