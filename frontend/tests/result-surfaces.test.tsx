@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -85,6 +85,37 @@ describe('result surfaces', () => {
 
 		expect(screen.queryByRole('heading', { name: 'Pending Relic' })).not.toBeInTheDocument();
 		vi.useRealTimers();
+	});
+
+	it('opens a detail modal with high-resolution art, metadata, and reasoning', async () => {
+		const user = userEvent.setup();
+		const card = makeCard({
+			image_uris: {
+				small: 'https://example.com/chronos-small.png',
+				normal: 'https://example.com/chronos-normal.png',
+				large: 'https://example.com/chronos-large.png',
+			},
+			oracle_text: 'Flash\nWhen Chronos Weaver enters, draw a card.',
+			power: '2',
+			toughness: '4',
+		});
+
+		render(<CardGrid cards={[card]} defaultRelevantOnly={false} />);
+
+		await user.click(screen.getByRole('button', { name: 'Open details for Chronos Weaver' }));
+
+		const dialog = screen.getByRole('dialog', { name: 'Chronos Weaver' });
+		expect(within(dialog).getByRole('img', { name: 'Chronos Weaver card' })).toHaveAttribute(
+			'src',
+			'https://example.com/chronos-large.png'
+		);
+		expect(within(dialog).getByText('Creature — Wizard')).toBeInTheDocument();
+		expect(within(dialog).getByText('2/4')).toBeInTheDocument();
+		expect(within(dialog).getByText('High synergy with flash strategies.')).toBeInTheDocument();
+
+		await user.click(within(dialog).getByRole('button', { name: 'Close card details' }));
+
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 	});
 
 	it('renders MDFC face controls and swaps to the selected face', async () => {

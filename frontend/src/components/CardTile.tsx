@@ -1,18 +1,21 @@
 import { useState } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import type { ResultCardItem } from '../types/results';
 import { cx } from './ui/cx';
 
 interface CardTileProps {
 	card: ResultCardItem;
 	isRejecting?: boolean;
+	onOpenDetails?: (card: ResultCardItem) => void;
 }
 
-export default function CardTile({ card, isRejecting = false }: CardTileProps) {
+export default function CardTile({ card, isRejecting = false, onOpenDetails }: CardTileProps) {
 	const [activeFace, setActiveFace] = useState(0);
 	const faces = card.card_faces ?? [];
 	const hasMultipleFaces = faces.length > 1;
 	const safeFaceIndex = hasMultipleFaces ? Math.min(activeFace, faces.length - 1) : 0;
 	const activeFaceData = hasMultipleFaces ? faces[safeFaceIndex] : undefined;
+	const canOpenDetails = Boolean(onOpenDetails);
 
 	const imageUrl =
 		activeFaceData?.image_uris?.small ??
@@ -23,13 +26,37 @@ export default function CardTile({ card, isRejecting = false }: CardTileProps) {
 	const scoreLabel = card.power_score?.toFixed(1).replace(/\.0$/, '') ?? null;
 	const isPending = card.evaluationState === 'pending';
 
+	function handleOpenDetails() {
+		onOpenDetails?.(card);
+	}
+
+	function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
+		if (event.target !== event.currentTarget) return;
+		if (event.key !== 'Enter' && event.key !== ' ') return;
+
+		event.preventDefault();
+		handleOpenDetails();
+	}
+
+	function handleFaceClick(event: MouseEvent<HTMLButtonElement>, index: number) {
+		event.stopPropagation();
+		setActiveFace(index);
+	}
+
 	return (
 		<article
+			aria-label={canOpenDetails ? `Open details for ${displayName}` : undefined}
 			className={cx(
 				'group relative overflow-hidden rounded-xl border border-outline-variant/15 bg-surface-container-low shadow-ambient transition-all duration-300',
+				canOpenDetails &&
+					'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary',
 				!isPending && 'hover:border-primary/35 hover:shadow-[0_0_16px_rgb(208_149_255_/_0.12)]',
 				isRejecting && 'border-error/50 bg-error/5 opacity-55 saturate-50'
 			)}
+			tabIndex={canOpenDetails ? 0 : undefined}
+			role={canOpenDetails ? 'button' : undefined}
+			onClick={canOpenDetails ? handleOpenDetails : undefined}
+			onKeyDown={canOpenDetails ? handleKeyDown : undefined}
 		>
 			<h3 className="sr-only">{displayName}</h3>
 
@@ -89,7 +116,7 @@ export default function CardTile({ card, isRejecting = false }: CardTileProps) {
 										: 'border-outline-variant/30 bg-surface-container-lowest/75 text-on-surface-variant hover:text-on-surface'
 								)}
 								type="button"
-								onClick={() => setActiveFace(index)}
+								onClick={(event) => handleFaceClick(event, index)}
 							>
 								{face.name}
 							</button>
