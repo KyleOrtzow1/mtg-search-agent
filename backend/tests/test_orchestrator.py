@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.models.user import User
 from app.schemas.card import Card, CardResult
 from app.schemas.filters import FilterState
@@ -88,6 +88,12 @@ def _stage_usage(
     )
 
 
+def _settings(**overrides: object) -> Settings:
+    base: dict[str, object] = {"jwt_secret": "test-secret-that-is-long-enough-12345"}
+    base.update(overrides)
+    return Settings(**base)  # pyright: ignore[reportArgumentType]
+
+
 def _stop_decision() -> tuple[SearchDecision, StageUsage]:
     return SearchDecision(
         should_continue=False, reasoning="good enough", refinement_hints=[]
@@ -112,6 +118,7 @@ def _build_orchestrator(
     cancel_event: asyncio.Event,
     emitted: list[ServerMessage],
     scryfall_mock: Any | None = None,
+    settings: Settings | None = None,
 ) -> SearchOrchestrator:
     """Build an orchestrator with controllable Scryfall mock."""
     if scryfall_mock is None:
@@ -129,7 +136,7 @@ def _build_orchestrator(
         cancel_event=cancel_event,
         event_callback=_collect,
         tags=["ramp", "removal", "draw"],
-        settings=get_settings(),
+        settings=settings or get_settings(),
     )
 
 
@@ -524,6 +531,102 @@ async def test_parallel_batches_aggregated_into_single_eval_stage(
     assert eval_stage.prompt_tokens == 300
     assert eval_stage.completion_tokens == 80
     assert eval_stage.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_evaluation_cap_limits_cards_sent_to_llm(
+    db_session: AsyncSession, user: User
+) -> None:
+    settings = _settings(
+        evaluation_batch_size=2,
+        evaluation_max_concurrency=100,
+        max_evaluated_cards_per_loop=3,
+    )
+    cards = [_card(str(i)) for i in range(5)]
+    emitted: list[ServerMessage] = []
+    cancel = asyncio.Event()
+
+    async def _eval_batch_side_effect(
+        batch: list[Card], *_args: Any, **_kwargs: Any
+    ) -> tuple[list[CardEvaluation], StageUsage]:
+        return [_eval(c.id) for c in batch], _stage_usage("evaluation", "gpt-5.4-nano")
+
+    eval_mock = AsyncMock(side_effect=_eval_batch_side_effect)
+
+    with (
+        patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
+        patch(f"{_ORCH}.evaluate_batch", new=eval_mock),
+        patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
+    ):
+        orch = _build_orchestrator(
+            db_session,
+            user.id,
+            cancel,
+            emitted,
+            _scryfall_returning(cards),
+            settings,
+        )
+        await orch.run("test", FilterState())
+
+    assert eval_mock.await_count == 2
+    batch_sizes = [len(call.args[0]) for call in eval_mock.await_args_list]
+    assert batch_sizes == [2, 1]
+    assert orch._total_evaluated == 3
+
+    scryfall_msg = next(m for m in emitted if m.type == "scryfall_results")
+    assert scryfall_msg.total_returned == 5  # type: ignore[attr-defined]
+    assert scryfall_msg.new_cards == 3  # type: ignore[attr-defined]
+    assert len(scryfall_msg.cards) == 3  # type: ignore[attr-defined]
+
+    complete_msg = next(m for m in emitted if m.type == "evaluation_complete")
+    assert complete_msg.stats.total_returned == 5  # type: ignore[attr-defined]
+    assert complete_msg.stats.new_cards_evaluated == 3  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_evaluation_batches_respect_concurrency_limit(
+    db_session: AsyncSession, user: User
+) -> None:
+    settings = _settings(
+        evaluation_batch_size=1,
+        evaluation_max_concurrency=2,
+        max_evaluated_cards_per_loop=10,
+    )
+    cards = [_card(str(i)) for i in range(5)]
+    emitted: list[ServerMessage] = []
+    cancel = asyncio.Event()
+    active = 0
+    max_active = 0
+
+    async def _eval_batch_side_effect(
+        batch: list[Card], *_args: Any, **_kwargs: Any
+    ) -> tuple[list[CardEvaluation], StageUsage]:
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return [_eval(c.id) for c in batch], _stage_usage("evaluation", "gpt-5.4-nano")
+
+    eval_mock = AsyncMock(side_effect=_eval_batch_side_effect)
+
+    with (
+        patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=_generated_query())),
+        patch(f"{_ORCH}.evaluate_batch", new=eval_mock),
+        patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
+    ):
+        orch = _build_orchestrator(
+            db_session,
+            user.id,
+            cancel,
+            emitted,
+            _scryfall_returning(cards),
+            settings,
+        )
+        await orch.run("test", FilterState())
+
+    assert eval_mock.await_count == 5
+    assert max_active == 2
 
 
 @pytest.mark.asyncio

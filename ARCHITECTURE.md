@@ -139,22 +139,26 @@ All tunables live in `backend/app/config.py`, loaded from environment variables 
 
 ```python
 # LLM Models
-QUERY_GENERATOR_MODEL = "gpt-5.4-mini"       # Query generation + stop/continue
+QUERY_GENERATOR_MODEL = "gpt-5.4"            # Query generation + stop/continue
 EVALUATION_MODEL = "gpt-5.4-nano"             # Card evaluation (high volume)
 
 # Search Loop
 MAX_SEARCH_LOOPS = 5                          # Hard cap on refinement iterations
 
 # Evaluation
-EVALUATION_BATCH_SIZE = 10                    # Cards per parallel batch
-MAX_RESULTS_PER_SEARCH = 500                  # Max cards fetched from Scryfall
+EVALUATION_BATCH_SIZE = 10                    # Cards per LLM batch
+EVALUATION_MAX_CONCURRENCY = 100              # Concurrent evaluation LLM calls
+MAX_EVALUATED_CARDS_PER_LOOP = 2000           # Max new cards evaluated per loop
+EVALUATION_MAX_RETRIES = 1                    # Retry attempts per evaluation batch
+EVALUATION_RETRY_BACKOFF_SECONDS = 1.0        # Base retry delay; Retry-After wins
+MAX_RESULTS_PER_SEARCH = 10000                # Max cards fetched from Scryfall
 
 # Scryfall
 SCRYFALL_RATE_LIMIT_MS = 100                  # Minimum ms between Scryfall requests
-SCRYFALL_MAX_PAGES = 2                        # Max pagination pages per query
+SCRYFALL_MAX_PAGES = 10                       # Max pagination pages per query
 
 # Results
-TOP_CARDS_TO_DISPLAY = 15                     # Cards shown in final results
+TOP_CARDS_TO_DISPLAY = 10                     # Cards shown in final results
 
 # Tag Search
 TAG_FUZZY_THRESHOLD = 60                      # Minimum fuzzy match score (0-100)
