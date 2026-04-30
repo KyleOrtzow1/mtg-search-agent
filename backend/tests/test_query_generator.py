@@ -14,7 +14,7 @@ from openai import AsyncOpenAI
 
 def _make_settings(**overrides: object) -> Settings:
     base = {
-        "jwt_secret": "test-secret-that-is-long-enough-12345",
+        "jwt_secret": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "query_generator_model": "gpt-5.4",
         "tag_fuzzy_threshold": 60,
         "tag_max_results": 10,

@@ -30,6 +30,20 @@ defaulting to `$HOME/.config/worktree-secrets/mtg-search-agent/.env` when
 `WORKTREE_SECRET_ROOT` is unset. This keeps secrets outside the repo and lets all
 linked worktrees share the same env file.
 
+## Secret Hygiene
+
+Never keep real `.env` files inside the checkout. If a real OpenAI key, Google
+OAuth secret, JWT secret, database password, access token, or refresh token is
+ever pasted into the repo, wiki, logs, issue, or PR, rotate it immediately at the
+source and assume the old value is compromised.
+
+Secret scanning runs in CI with Gitleaks and locally through pre-commit. To scan
+before committing, run:
+
+```bash
+pre-commit run gitleaks --all-files
+```
+
 Backend: http://localhost:8000 | Frontend: http://localhost:3000
 
 ## Commands

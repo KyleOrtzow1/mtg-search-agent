@@ -7,6 +7,15 @@ on:
     branches: [main, dev]
 
 jobs:
+  secret-scan:
+    name: Secrets — Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3 dir /repo --redact --verbose
+
   backend-lint:
     name: Backend — Lint
     runs-on: ubuntu-latest
