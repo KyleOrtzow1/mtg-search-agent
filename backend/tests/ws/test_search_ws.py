@@ -86,7 +86,7 @@ async def test_happy_path_start_then_complete(
     authenticated_user: tuple[Any, str],
     fake_orchestrator: Any,
 ) -> None:
-    user, token = authenticated_user
+    _user, token = authenticated_user
 
     # Let the orchestrator finish immediately
     fake_orchestrator.finish_event.set()
@@ -99,6 +99,64 @@ async def test_happy_path_start_then_complete(
 
         search_complete = json.loads(await ws.receive_text())
         assert search_complete["type"] == "search_complete"
+
+
+async def test_query_over_configured_max_length_rejected_before_search(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+) -> None:
+    _user, token = authenticated_user
+    settings = get_settings()
+    app.dependency_overrides[get_settings] = lambda: settings.model_copy(
+        update={"search_query_max_length": 10}
+    )
+    try:
+        async with ws_connect(token) as ws:
+            await ws.send_text(
+                json.dumps(
+                    {
+                        "type": "start_search",
+                        "query": "x" * 11,
+                        "filters": {},
+                    }
+                )
+            )
+
+            error = json.loads(await ws.receive_text())
+            assert error["type"] == "error"
+            assert error["recoverable"] is False
+            assert "10 characters or fewer" in error["message"]
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+    assert fake_orchestrator.run_calls == 0
+
+
+async def test_invalid_filter_payload_rejected_before_search(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+) -> None:
+    _user, token = authenticated_user
+
+    async with ws_connect(token) as ws:
+        await ws.send_text(
+            json.dumps(
+                {
+                    "type": "start_search",
+                    "query": "draw cards",
+                    "filters": {"maxCmc": -1},
+                }
+            )
+        )
+
+        error = json.loads(await ws.receive_text())
+        assert error["type"] == "error"
+        assert error["recoverable"] is False
+        assert "expected start_search" in error["message"]
+
+    assert fake_orchestrator.run_calls == 0
 
 
 # ---------------------------------------------------------------------------

@@ -405,6 +405,14 @@ Generate only the additional Scryfall search terms.
 - **Max CMC**: Number input or dropdown
 - **Card Type**: Multi-select (Creature, Instant, Sorcery, Enchantment, Artifact, Planeswalker, Land)
 
+### Input Bounds
+
+Search requests are validated before query generation, Scryfall requests, or LLM evaluation:
+
+- Query text is trimmed, must be non-empty, and is capped by `SEARCH_QUERY_MAX_LENGTH` (`500` by default).
+- `max_cmc` must be non-negative.
+- Color and card type lists cannot exceed the supported enum sizes; duplicate values are normalized.
+
 ---
 
 ## Authentication

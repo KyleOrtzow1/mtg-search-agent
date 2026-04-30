@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     max_search_loops: int = 5
     evaluation_batch_size: int = 10
     max_results_per_search: int = 10000
+    search_query_max_length: int = Field(default=500, ge=1)
 
     # Scryfall
     scryfall_rate_limit_ms: int = 100

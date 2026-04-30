@@ -72,6 +72,7 @@ class FakeOrchestratorHandle:
 
     finish_event: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_event: asyncio.Event | None = None  # set by the WS handler before run()
+    run_calls: int = 0
 
 
 class FakeOrchestrator:
@@ -90,6 +91,7 @@ class FakeOrchestrator:
         handle.cancel_event = cancel_ev
 
     async def run(self, user_query: str, filters: Any) -> list[Any]:
+        self._handle.run_calls += 1
         await self._emit(SearchStartedMessage(max_loops=1))
 
         finish = self._handle.finish_event
