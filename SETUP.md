@@ -59,7 +59,7 @@ Stand up the polyglot monorepo skeleton so that future work can focus purely on 
 | Component testing | `@testing-library/react` + `happy-dom` |
 | E2E tests | None for v1 |
 | TS strictness | `strict: true` + `noUncheckedIndexedAccess`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noUnusedLocals`, `noUnusedParameters` |
-| Type sharing with backend | Hand-written for v1; revisit if drift becomes painful |
+| Type sharing with backend | Generated from Pydantic schemas via `scripts/gen_types.py` — run `just gen-types` after changing a schema |
 
 ### Repo Root
 
@@ -68,7 +68,7 @@ Stand up the polyglot monorepo skeleton so that future work can focus purely on 
 | Task runner | `justfile` |
 | License | None |
 | Pre-commit framework | `pre-commit` (Python framework) |
-| Env file pattern | Single root `.env` + checked-in `.env.example` |
+| Env file pattern | External `$WORKTREE_SECRET_ROOT/<repo>/.env` + checked-in `.env.example` |
 | CI provider | GitHub Actions |
 | Containerization | Docker Compose for everything in dev |
 | Dockerfile structure | Multi-stage with `dev` and `prod` targets |
@@ -92,7 +92,7 @@ Run on every commit, fast only:
 
 ### CI Jobs (`.github/workflows/ci.yml`)
 
-Six parallel jobs, each with appropriate path filters:
+Seven parallel jobs, each with appropriate path filters:
 
 1. `backend-lint` — `ruff check`, `ruff format --check`
 2. `backend-typecheck` — `pyright`
@@ -100,15 +100,22 @@ Six parallel jobs, each with appropriate path filters:
 4. `frontend-lint` — `biome ci`
 5. `frontend-typecheck` — `tsc --noEmit`
 6. `frontend-test` — `vitest run`
+7. `generated-types-check` — regenerates `frontend/src/types/generated.ts` and fails if the committed file is stale
 
 ### `justfile` Targets
 
 | Target | Purpose |
 |---|---|
 | `setup` | `uv sync` (in backend), `pnpm install` (in frontend), `pre-commit install` |
-| `dev` | `docker compose up` (full stack) |
-| `dev-backend` | `docker compose up backend` (alias for tailing one service) |
-| `dev-frontend` | `docker compose up frontend` (alias for tailing one service) |
+| `dev` | `docker compose --env-file <external-env> up --watch` (full stack) |
+| `dev-backend` | `docker compose --env-file <external-env> up --watch backend` |
+| `dev-frontend` | `docker compose --env-file <external-env> up --watch frontend` |
+| `up` | `docker compose --env-file <external-env> up -d --wait` |
+| `down` | `docker compose --env-file <external-env> down` |
+| `logs` | `docker compose --env-file <external-env> logs -f` |
+| `restart` | `docker compose --env-file <external-env> restart` |
+| `ps` | `docker compose --env-file <external-env> ps` |
+| `config` | `docker compose --env-file <external-env> config` |
 | `lint` | `ruff check` + `biome check` (non-mutating) |
 | `format` | `ruff format` + `biome format --write` (mutating) |
 | `typecheck` | `pyright` + `tsc --noEmit` |
@@ -261,6 +268,6 @@ The scaffolding pass is "done" when all of the following are true:
 ## Notes for Future Sessions
 
 - The `prod` Dockerfile targets exist but are not exercised by `docker-compose.yml`. Wire them up when there's an actual deployment target.
-- Type sharing between backend Pydantic schemas and frontend TS types is hand-written. If drift becomes painful, switch to `openapi-typescript` against the running backend's `/openapi.json` (REST only — WebSocket message types stay hand-written either way, since FastAPI does not document WS schemas in OpenAPI).
+- TypeScript types in `frontend/src/types/generated.ts` are auto-generated from Pydantic schemas via `scripts/gen_types.py`. Run `just gen-types` after changing any schema in `backend/app/schemas/`. `PaginatedResponse<T>` stays hand-written in `utils.ts` (Python generics can't be expressed in static JSON Schema).
 - Pyright is intentionally in basic mode. Tighten to `strict` later if the team has the appetite.
 - The `scripts/` directory under `backend/` is empty for now; `seed_admin.py` will be added when the User model exists.

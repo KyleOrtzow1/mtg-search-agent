@@ -1,0 +1,129 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.jwt import (
+    InvalidTokenError,
+    create_access_token,
+    create_refresh_token,
+    decode_refresh_token,
+)
+from app.config import Settings, get_settings
+from app.dependencies import (
+    GoogleUserInfoFetcher,
+    get_current_user,
+    get_db,
+    get_google_user_info_dep,
+)
+from app.models import User
+from app.schemas.auth import (
+    AccessTokenResponse,
+    GoogleCallbackRequest,
+    GoogleCallbackResponse,
+    UserOut,
+)
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+_REFRESH_COOKIE = "refresh_token"
+_REFRESH_COOKIE_PATH = "/api/auth"
+
+
+def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
+    response.set_cookie(
+        key=_REFRESH_COOKIE,
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path=_REFRESH_COOKIE_PATH,
+        max_age=settings.jwt_refresh_token_expire_days * 24 * 60 * 60,
+    )
+
+
+@router.post("/google/callback", response_model=GoogleCallbackResponse)
+async def google_callback(
+    payload: GoogleCallbackRequest,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    fetch_user_info: Annotated[GoogleUserInfoFetcher, Depends(get_google_user_info_dep)],
+) -> GoogleCallbackResponse:
+    info = await fetch_user_info(payload.code, settings)
+
+    whitelist = {e.strip() for e in settings.beta_whitelist_emails.lower().split(",") if e.strip()}
+    if info.email.lower() not in whitelist:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This email address has not been approved for the closed beta.",
+        )
+
+    user = await db.scalar(select(User).where(User.google_sub == info.sub))
+    if user is None:
+        user = User(
+            google_sub=info.sub,
+            email=info.email,
+            name=info.name,
+            avatar_url=info.picture,
+        )
+        db.add(user)
+    else:
+        user.email = info.email
+        user.name = info.name
+        user.avatar_url = info.picture
+
+    await db.flush()
+    await db.refresh(user)
+
+    access_token = create_access_token(user.id, settings)
+    refresh_token = create_refresh_token(user.id, settings)
+    _set_refresh_cookie(response, refresh_token, settings)
+
+    return GoogleCallbackResponse(access_token=access_token, user=UserOut.model_validate(user))
+
+
+@router.post("/refresh", response_model=AccessTokenResponse)
+async def refresh(
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AccessTokenResponse:
+    token = request.cookies.get(_REFRESH_COOKIE)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
+
+    try:
+        user_id = decode_refresh_token(token, settings)
+    except InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token"
+        ) from exc
+
+    user = await db.scalar(select(User).where(User.id == user_id))
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    new_access = create_access_token(user.id, settings)
+    new_refresh = create_refresh_token(user.id, settings)
+    _set_refresh_cookie(response, new_refresh, settings)
+
+    return AccessTokenResponse(access_token=new_access)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(response: Response) -> None:
+    response.delete_cookie(
+        key=_REFRESH_COOKIE,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path=_REFRESH_COOKIE_PATH,
+    )
+
+
+@router.get("/me", response_model=UserOut)
+async def me(current_user: Annotated[User, Depends(get_current_user)]) -> UserOut:
+    return UserOut.model_validate(current_user)

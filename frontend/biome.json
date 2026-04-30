@@ -11,8 +11,7 @@
   },
   "formatter": {
     "enabled": true,
-    "indentStyle": "space",
-    "indentWidth": 2,
+    "indentStyle": "tab",
     "lineWidth": 100
   },
   "javascript": {
@@ -22,6 +21,6 @@
     }
   },
   "files": {
-    "ignore": ["node_modules", "dist", "build"]
+    "ignore": ["node_modules", "dist", "build", "src/types/generated.ts"]
   }
 }

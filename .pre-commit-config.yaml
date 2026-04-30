@@ -23,3 +23,13 @@ repos:
       - id: biome-check
         additional_dependencies: ["@biomejs/biome@1.9.4"]
         files: ^frontend/src/
+        args: ["--config-path=frontend/biome.json"]
+
+  - repo: local
+    hooks:
+      - id: generated-types-check
+        name: Generated TypeScript types are up to date
+        language: system
+        entry: uv run --directory backend python ../scripts/gen_types.py --check
+        files: ^backend/app/schemas/
+        pass_filenames: false

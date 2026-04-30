@@ -121,10 +121,8 @@ mtg-search-agent/
 │       │   └── useFilters.ts
 │       │
 │       ├── types/                   # Shared TypeScript types
-│       │   ├── card.ts
-│       │   ├── search.ts
-│       │   ├── filters.ts
-│       │   └── websocket.ts
+│       │   ├── generated.ts         # AUTO-GENERATED — run `just gen-types` to update
+│       │   └── utils.ts             # Hand-maintained: PaginatedResponse<T>, ColorFilterMode
 │       │
 │       └── pages/
 │           ├── SearchPage.tsx
@@ -593,7 +591,12 @@ volumes:
   pgdata:
 ```
 
-### Environment Variables (.env)
+### Environment Variables
+
+Local secrets live outside the repo. Docker Compose is always invoked through
+`scripts/compose.sh`, which passes `--env-file` pointing at
+`$WORKTREE_SECRET_ROOT/mtg-search-agent/.env`. If `WORKTREE_SECRET_ROOT` is not
+set, it defaults to `$HOME/.config/worktree-secrets`.
 
 ```
 # Database
@@ -606,6 +609,9 @@ OPENAI_API_KEY=<your_key>
 # Google OAuth
 GOOGLE_CLIENT_ID=<from_google_console>
 GOOGLE_CLIENT_SECRET=<from_google_console>
+
+# Closed beta
+BETA_WHITELIST_EMAILS=<comma_separated_emails>
 
 # JWT
 JWT_SECRET=<random_256bit_secret>
@@ -658,6 +664,10 @@ Search initiation happens over WebSocket, not REST.
 - WebSocket connection state managed via custom hook (`useSearch`)
 - Filter state managed via custom hook (`useFilters`), syncs with backend preferences
 - Auth state managed via context provider (`AuthProvider`)
+
+### Type Generation
+
+TypeScript types are generated from Pydantic schemas via `scripts/gen_types.py`. The script calls `TypeAdapter(T).json_schema(mode="serialization")` on every type in `backend/app/schemas/`, merges the results into a single JSON Schema document, and pipes it through `json-schema-to-typescript` to produce `frontend/src/types/generated.ts`. Run `just gen-types` after modifying any backend schema. A pre-commit hook (scoped to `backend/app/schemas/`) and a dedicated CI job enforce that `generated.ts` stays in sync.
 
 ---
 

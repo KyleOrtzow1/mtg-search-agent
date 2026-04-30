@@ -3,6 +3,11 @@
 
 set windows-shell := ["cmd.exe", "/c"]
 
+# Host-side DATABASE_URL for recipes that talk to the local dev Postgres
+# (docker compose reads external secrets via scripts/compose.sh).
+# Prefer an explicit DATABASE_URL from the shell; otherwise synthesize from DB_USER/DB_PASSWORD.
+export DATABASE_URL := env_var_or_default("DATABASE_URL", "postgresql+asyncpg://" + env_var_or_default("DB_USER", "mtg_search") + ":" + env_var_or_default("DB_PASSWORD", "changeme") + "@localhost:" + env_var_or_default("DB_PORT", "5432") + "/mtg_search")
+
 default:
     @just --list
 
@@ -11,18 +16,43 @@ setup:
     cd backend && uv sync
     cd frontend && pnpm install
     pre-commit install
+    just gen-types
 
-# Start the full stack via Docker Compose
+# Start the full stack with Docker Watch (auto-syncs source changes into containers)
 dev:
-    docker compose up
+    bash scripts/dev.sh
 
-# Tail backend logs only
+# Start backend only with watch
 dev-backend:
-    docker compose up backend
+    bash scripts/dev.sh backend
 
-# Tail frontend logs only
+# Start frontend only with watch
 dev-frontend:
-    docker compose up frontend
+    bash scripts/dev.sh frontend
+
+# Start the full stack in the background
+up:
+    bash scripts/compose.sh up -d --wait
+
+# Stop the full stack
+down:
+    bash scripts/compose.sh down
+
+# Tail Docker Compose logs
+logs:
+    bash scripts/compose.sh logs -f
+
+# Restart Docker Compose services
+restart:
+    bash scripts/compose.sh restart
+
+# Show Docker Compose service status
+ps:
+    bash scripts/compose.sh ps
+
+# Render the resolved Docker Compose configuration
+config:
+    bash scripts/compose.sh config
 
 # Run all linters (non-mutating)
 lint:
@@ -55,3 +85,26 @@ migrate:
 # Usage: just migration "create users table"
 migration message:
     cd backend && uv run alembic revision --autogenerate -m "{{message}}"
+
+# Prepare a new worktree without taking over the terminal
+worktree-init:
+    cd backend && uv sync
+    cd frontend && pnpm install
+    just gen-types
+    bash scripts/compose.sh up -d --wait db
+
+# Set up a new worktree and start the full dev stack
+worktree-start: worktree-init
+    bash scripts/dev.sh
+
+# Clean up linked-worktree resources for this project
+worktree-clean: clean
+
+# Stop and remove containers and locally built images for this project
+clean:
+    bash scripts/compose.sh down --rmi local
+
+# Generate frontend/src/types/generated.ts from Pydantic schemas, then verify tsc is clean
+gen-types:
+    cd backend && uv run python ../scripts/gen_types.py
+    cd frontend && pnpm tsc --noEmit

@@ -25,6 +25,7 @@ build/
 .env
 *.env
 !.env.example
+opencode.json
 
 # IDE
 .vscode/
@@ -44,3 +45,8 @@ Desktop.ini
 # Logs
 *.log
 logs/
+
+.claude/settings.local.json
+
+# TypeScript build info
+*.tsbuildinfo
