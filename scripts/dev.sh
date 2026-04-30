@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
 fp() {
     python3 -c "
 import socket, sys
@@ -18,4 +20,4 @@ print(n)
 
 export DB_PORT=$(fp 5432) BACKEND_PORT=$(fp 8000) FRONTEND_PORT=$(fp 3000)
 echo "Using ports: db=$DB_PORT  backend=$BACKEND_PORT  frontend=$FRONTEND_PORT"
-docker compose up --watch "$@"
+exec bash "$script_dir/compose.sh" up --watch "$@"
