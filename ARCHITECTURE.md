@@ -591,7 +591,12 @@ volumes:
   pgdata:
 ```
 
-### Environment Variables (.env)
+### Environment Variables
+
+Local secrets live outside the repo. Docker Compose is always invoked through
+`scripts/compose.sh`, which passes `--env-file` pointing at
+`$WORKTREE_SECRET_ROOT/mtg-search-agent/.env`. If `WORKTREE_SECRET_ROOT` is not
+set, it defaults to `$HOME/.config/worktree-secrets`.
 
 ```
 # Database
@@ -604,6 +609,9 @@ OPENAI_API_KEY=<your_key>
 # Google OAuth
 GOOGLE_CLIENT_ID=<from_google_console>
 GOOGLE_CLIENT_SECRET=<from_google_console>
+
+# Closed beta
+BETA_WHITELIST_EMAILS=<comma_separated_emails>
 
 # JWT
 JWT_SECRET=<random_256bit_secret>

@@ -68,7 +68,7 @@ Stand up the polyglot monorepo skeleton so that future work can focus purely on 
 | Task runner | `justfile` |
 | License | None |
 | Pre-commit framework | `pre-commit` (Python framework) |
-| Env file pattern | Single root `.env` + checked-in `.env.example` |
+| Env file pattern | External `$WORKTREE_SECRET_ROOT/<repo>/.env` + checked-in `.env.example` |
 | CI provider | GitHub Actions |
 | Containerization | Docker Compose for everything in dev |
 | Dockerfile structure | Multi-stage with `dev` and `prod` targets |
@@ -107,9 +107,15 @@ Seven parallel jobs, each with appropriate path filters:
 | Target | Purpose |
 |---|---|
 | `setup` | `uv sync` (in backend), `pnpm install` (in frontend), `pre-commit install` |
-| `dev` | `docker compose up` (full stack) |
-| `dev-backend` | `docker compose up backend` (alias for tailing one service) |
-| `dev-frontend` | `docker compose up frontend` (alias for tailing one service) |
+| `dev` | `docker compose --env-file <external-env> up --watch` (full stack) |
+| `dev-backend` | `docker compose --env-file <external-env> up --watch backend` |
+| `dev-frontend` | `docker compose --env-file <external-env> up --watch frontend` |
+| `up` | `docker compose --env-file <external-env> up -d --wait` |
+| `down` | `docker compose --env-file <external-env> down` |
+| `logs` | `docker compose --env-file <external-env> logs -f` |
+| `restart` | `docker compose --env-file <external-env> restart` |
+| `ps` | `docker compose --env-file <external-env> ps` |
+| `config` | `docker compose --env-file <external-env> config` |
 | `lint` | `ruff check` + `biome check` (non-mutating) |
 | `format` | `ruff format` + `biome format --write` (mutating) |
 | `typecheck` | `pyright` + `tsc --noEmit` |
