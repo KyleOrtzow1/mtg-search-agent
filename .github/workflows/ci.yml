@@ -7,6 +7,13 @@ on:
     branches: [main, dev]
 
 jobs:
+  repository-hygiene:
+    name: Repository — Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/check_repo_hygiene.py
+
   backend-lint:
     name: Backend — Lint
     runs-on: ubuntu-latest
