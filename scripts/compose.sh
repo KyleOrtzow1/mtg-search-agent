@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(git rev-parse --show-toplevel)"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repo_root="$(cd -- "$script_dir/.." && pwd -P)"
 
 repo_key() {
-    local remote_url remote_name
+    local gitdir gitfile remote_url remote_name
 
-    if remote_url="$(git remote get-url origin 2>/dev/null)" && [[ -n "$remote_url" ]]; then
+    if remote_url="$(git -C "$repo_root" remote get-url origin 2>/dev/null)" && [[ -n "$remote_url" ]]; then
         remote_name="${remote_url%.git}"
         remote_name="${remote_name##*/}"
         remote_name="${remote_name##*:}"
@@ -15,6 +16,18 @@ repo_key() {
             printf '%s\n' "$remote_name"
             return
         fi
+    fi
+
+    if [[ -f "$repo_root/.git" ]]; then
+        IFS= read -r gitfile < "$repo_root/.git"
+        gitdir="${gitfile#gitdir: }"
+
+        case "$gitdir" in
+            */.git/worktrees/*)
+                basename "${gitdir%%/.git/worktrees/*}"
+                return
+                ;;
+        esac
     fi
 
     basename "$repo_root"
