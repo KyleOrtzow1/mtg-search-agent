@@ -1,0 +1,18 @@
+title = "mtg-search-agent"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore generated files and local dependency directories"
+paths = [
+  '''(^|/)\.git/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)venv/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)dist/''',
+  '''(^|/)build/''',
+  '''(^|/)\.pytest_cache/''',
+  '''(^|/)\.ruff_cache/''',
+  '''(^|/).*\.tsbuildinfo$''',
+]
