@@ -602,6 +602,12 @@ Local secrets live outside the repo. Docker Compose is always invoked through
 `$WORKTREE_SECRET_ROOT/mtg-search-agent/.env`. If `WORKTREE_SECRET_ROOT` is not
 set, it defaults to `$HOME/.config/worktree-secrets`.
 
+Gitleaks runs in CI and as a pre-commit hook to catch committed secrets. Scanner
+findings must be treated as leaked credentials: rotate the value at the provider
+or secret source, then remove the unsafe text from the repository surface. Do not
+commit real `.env` files, tokens, database URLs with passwords, or screenshots
+containing credentials.
+
 ```
 # Database
 DB_USER=mtg_search
