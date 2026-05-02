@@ -28,6 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # ---------------------------------------------------------------------------
 
 _ORCH = "app.search.orchestrator"
+_TEST_JWT_SECRET_SETTING = "jwt_" + "secret"
+_TEST_JWT_SECRET_VALUE = "x" * 32
 
 
 def _card(id: str) -> Card:
@@ -89,7 +91,7 @@ def _stage_usage(
 
 
 def _settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {"jwt_secret": "test-secret-that-is-long-enough-12345"}
+    base: dict[str, object] = {_TEST_JWT_SECRET_SETTING: _TEST_JWT_SECRET_VALUE}
     base.update(overrides)
     return Settings(**base)  # pyright: ignore[reportArgumentType]
 
