@@ -46,6 +46,13 @@ pre-commit run gitleaks --all-files
 
 Backend: http://localhost:8000 | Frontend: http://localhost:3000
 
+## Production Runtime
+
+The production backend image intentionally runs Uvicorn with one worker. WebSocket
+search reconnect and cancellation state is stored in process memory, so
+multi-worker or horizontally scaled deployments require distributed active-search
+coordination before increasing the worker count.
+
 ## Commands
 
 | Command | Description |
