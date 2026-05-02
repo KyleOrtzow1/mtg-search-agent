@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from openai import AsyncOpenAI
@@ -34,6 +35,23 @@ class BatchEvaluationResult(BaseModel):
     evaluations: list[CardEvaluation]
 
 
+def _retry_after_seconds(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+
+    retry_after = headers.get("retry-after")
+    if retry_after is None:
+        return None
+
+    try:
+        delay = float(retry_after)
+    except ValueError:
+        return None
+    return delay if delay >= 0 else None
+
+
 def _build_prompt(cards: list[Card], user_query: str) -> str:
     lines = [f'User is searching for: "{user_query}"', "", "Evaluate these cards:"]
     for card in cards:
@@ -64,9 +82,9 @@ async def evaluate_batch(
     client: AsyncOpenAI,
     settings: Settings,
 ) -> tuple[list[CardEvaluation], StageUsage]:
-    """Evaluate a batch of cards with one LLM call. Retries once on failure.
+    """Evaluate a batch of cards with one LLM call and bounded retries.
 
-    Returns an empty list paired with whatever usage was recorded if both attempts fail.
+    Returns an empty list paired with whatever usage was recorded if all attempts fail.
     """
     model = settings.evaluation_model
     prompt_tokens = 0
@@ -122,22 +140,31 @@ async def evaluate_batch(
             call_count=call_count,
         )
 
-    try:
-        evals = await _attempt()
-        return evals, _build_stage_usage()
-    except Exception as exc:
-        logger.warning(
-            "evaluate_batch failed for %d cards, retrying: %s",
-            len(cards),
-            exc,
-        )
+    max_attempts = settings.evaluation_max_retries + 1
+    for attempt in range(1, max_attempts + 1):
         try:
             evals = await _attempt()
             return evals, _build_stage_usage()
-        except Exception as exc2:
+        except Exception as exc:
+            if attempt == max_attempts:
+                logger.warning(
+                    "evaluate_batch failed after %d attempts for %d cards, skipping: %s",
+                    max_attempts,
+                    len(cards),
+                    exc,
+                )
+                return [], _build_stage_usage()
+
+            delay = _retry_after_seconds(exc)
+            if delay is None:
+                delay = settings.evaluation_retry_backoff_seconds * (2 ** (attempt - 1))
             logger.warning(
-                "evaluate_batch retry failed for %d cards, skipping: %s",
+                "evaluate_batch failed for %d cards, retrying in %.2fs: %s",
                 len(cards),
-                exc2,
+                delay,
+                exc,
             )
-            return [], _build_stage_usage()
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+    return [], _build_stage_usage()

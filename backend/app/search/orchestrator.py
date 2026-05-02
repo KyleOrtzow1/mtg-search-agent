@@ -56,6 +56,18 @@ def _aggregate_eval_batches(batch_usages: list[StageUsage], model: str) -> Stage
     )
 
 
+def _empty_evaluation_usage(model: str) -> StageUsage:
+    return StageUsage(
+        stage_name="evaluation",
+        model=model,
+        prompt_tokens=0,
+        completion_tokens=0,
+        total_tokens=0,
+        cost_usd=0.0,
+        call_count=0,
+    )
+
+
 def _build_loop_usage(
     loop_number: int,
     query_usage: StageUsage,
@@ -272,42 +284,47 @@ class SearchOrchestrator:
 
             new_cards = [c for c in scryfall_cards if c.id not in self._cache]
             cache_hits = [c for c in scryfall_cards if c.id in self._cache]
+            cards_to_evaluate = new_cards[: self._settings.max_evaluated_cards_per_loop]
+            skipped_by_cap = len(new_cards) - len(cards_to_evaluate)
+            if skipped_by_cap > 0:
+                logger.info(
+                    "Evaluation cap skipped %d new cards in loop %d",
+                    skipped_by_cap,
+                    loop_num,
+                )
 
             await self._emit(
                 ScryfallResultsMessage(
                     total_returned=len(scryfall_cards),
-                    new_cards=len(new_cards),
+                    new_cards=len(cards_to_evaluate),
                     cached=len(cache_hits),
-                    cards=new_cards,
+                    cards=cards_to_evaluate,
                 )
             )
 
-            # --- Batch evaluation (parallel) ---
-            # All batches fire concurrently. Each batch coroutine checks
-            # cancel_event before calling the LLM, so cancellation skips any
-            # batch that hasn't yet made its API call.
+            # --- Batch evaluation (bounded parallelism) ---
+            # All batches are scheduled, but the semaphore limits concurrent paid
+            # LLM calls and cancellation skips queued batches before they start.
             batch_size = self._settings.evaluation_batch_size
-            total_new = len(new_cards)
-            batches = [new_cards[i : i + batch_size] for i in range(0, total_new, batch_size)]
+            total_new = len(cards_to_evaluate)
+            batches = [
+                cards_to_evaluate[i : i + batch_size] for i in range(0, total_new, batch_size)
+            ]
+            eval_semaphore = asyncio.Semaphore(self._settings.evaluation_max_concurrency)
             evaluated_so_far = 0
 
             async def _run_batch(
-                batch: list[Card], _total: int = total_new
+                batch: list[Card],
+                _total: int = total_new,
+                _semaphore: asyncio.Semaphore = eval_semaphore,
             ) -> tuple[list[CardEvaluation], StageUsage]:
                 nonlocal evaluated_so_far
-                if self._cancel_event.is_set():
-                    return [], StageUsage(
-                        stage_name="evaluation",
-                        model=self._settings.evaluation_model,
-                        prompt_tokens=0,
-                        completion_tokens=0,
-                        total_tokens=0,
-                        cost_usd=0.0,
-                        call_count=0,
+                async with _semaphore:
+                    if self._cancel_event.is_set():
+                        return [], _empty_evaluation_usage(self._settings.evaluation_model)
+                    evs, batch_usage = await evaluate_batch(
+                        batch, user_query, self._openai, self._settings
                     )
-                evs, batch_usage = await evaluate_batch(
-                    batch, user_query, self._openai, self._settings
-                )
 
                 # Merge Card + CardEvaluation → CardResult and add to cache
                 card_map = {c.id: c for c in batch}
@@ -344,8 +361,8 @@ class SearchOrchestrator:
             # --- Stats ---
             stats = compute_stats(
                 evaluations=all_evaluations,
-                cards=new_cards,
-                new_count=len(new_cards),
+                cards=cards_to_evaluate,
+                new_count=len(cards_to_evaluate),
                 cache_hit_count=len(cache_hits),
                 total_returned=len(scryfall_cards),
             )
