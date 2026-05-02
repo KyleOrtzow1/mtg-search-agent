@@ -5,6 +5,10 @@ from app.schemas.websocket import StartSearchMessage
 from pydantic import ValidationError
 
 
+def _valid_jwt_value() -> str:
+    return "x" * 32
+
+
 def test_start_search_query_is_trimmed() -> None:
     msg = StartSearchMessage(query="  draw cards  ", filters=FilterState())
 
@@ -55,7 +59,7 @@ def test_filter_state_normalizes_duplicate_filter_values() -> None:
 
 def test_search_query_max_length_is_tunable() -> None:
     settings = Settings(
-        jwt_secret="test-secret-that-is-long-enough-12345",
+        jwt_secret=_valid_jwt_value(),
         search_query_max_length=42,
     )
 
@@ -65,6 +69,6 @@ def test_search_query_max_length_is_tunable() -> None:
 def test_search_query_max_length_must_be_positive() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            jwt_secret="test-secret-that-is-long-enough-12345",
+            jwt_secret=_valid_jwt_value(),
             search_query_max_length=0,
         )
