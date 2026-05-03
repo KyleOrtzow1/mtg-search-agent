@@ -16,7 +16,7 @@ from app.models.user import User
 from app.schemas.card import Card, CardResult
 from app.schemas.filters import FilterState
 from app.schemas.usage import StageUsage
-from app.schemas.websocket import ServerMessage
+from app.schemas.websocket import ErrorMessage, ServerMessage
 from app.search.decision import SearchDecision
 from app.search.evaluator import CardEvaluation
 from app.search.orchestrator import SearchOrchestrator
@@ -284,11 +284,17 @@ async def test_cached_cards_not_re_evaluated(db_session: AsyncSession, user: Use
 
 
 @pytest.mark.asyncio
-async def test_llm_error_sets_status_to_error(db_session: AsyncSession, user: User) -> None:
+async def test_llm_error_sets_status_to_error(
+    db_session: AsyncSession, user: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    from app.models.search_session import SearchSession as SearchSessionModel
+    from sqlalchemy import select as sa_select
+
     emitted: list[ServerMessage] = []
     cancel = asyncio.Event()
 
     with (
+        caplog.at_level("ERROR", logger=_ORCH),
         patch(
             "app.search.orchestrator.generate_query",
             new=AsyncMock(side_effect=RuntimeError("OpenAI down")),
@@ -306,6 +312,21 @@ async def test_llm_error_sets_status_to_error(db_session: AsyncSession, user: Us
     types = [m.type for m in emitted]
     assert "error" in types
     assert "cancelled" not in types
+
+    error_msgs = [m for m in emitted if isinstance(m, ErrorMessage)]
+    assert len(error_msgs) == 1
+    assert error_msgs[0].recoverable is False
+    assert error_msgs[0].message == "Search failed due to an internal error. Please try again."
+    assert "OpenAI down" not in error_msgs[0].message
+
+    row = await db_session.scalar(
+        sa_select(SearchSessionModel).where(SearchSessionModel.user_id == user.id)
+    )
+    assert row is not None
+    assert row.status == "error"
+    assert f"search_session_id={row.id}" in caplog.text
+    assert f"user_id={user.id}" in caplog.text
+    assert "OpenAI down" in caplog.text
 
 
 @pytest.mark.asyncio

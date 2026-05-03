@@ -38,6 +38,8 @@ from app.search.stats import compute_stats, compute_stats_from_card_results
 
 logger = logging.getLogger(__name__)
 
+_GENERIC_SEARCH_ERROR_MESSAGE = "Search failed due to an internal error. Please try again."
+
 
 def _aggregate_eval_batches(batch_usages: list[StageUsage], model: str) -> StageUsage:
     """Merge per-batch StageUsage objects into one evaluation stage total."""
@@ -180,10 +182,14 @@ class SearchOrchestrator:
 
         try:
             top_cards = await self._run_loop(user_query, filters)
-        except Exception as exc:
+        except Exception:
             status = "error"
-            logger.exception("SearchOrchestrator error")
-            await self._emit(ErrorMessage(message=str(exc), recoverable=False))
+            logger.exception(
+                "SearchOrchestrator error search_session_id=%s user_id=%s",
+                session_row.id,
+                self._user_id,
+            )
+            await self._emit(ErrorMessage(message=_GENERIC_SEARCH_ERROR_MESSAGE, recoverable=False))
         finally:
             if self._cancel_event.is_set() and status == "completed":
                 status = "cancelled"
