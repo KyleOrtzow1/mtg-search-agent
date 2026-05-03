@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+import re
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -14,6 +16,8 @@ from app.schemas.usage import StageUsage
 from app.scryfall.tag_search import fuzzy_search
 
 logger = logging.getLogger(__name__)
+
+_FALLBACK_QUERY_MAX_TERMS = 5
 
 _SYSTEM_PROMPT = """\
 You are a Magic: The Gathering search query generator.
@@ -214,6 +218,37 @@ class GeneratedQuery(BaseModel):
     explanation: str
 
 
+def _retry_after_seconds(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+
+    retry_after = headers.get("retry-after")
+    if retry_after is None:
+        return None
+
+    try:
+        delay = float(retry_after)
+    except ValueError:
+        return None
+    return delay if delay >= 0 else None
+
+
+def _fallback_generated_query(user_query: str) -> GeneratedQuery:
+    terms = re.findall(r"[a-z0-9]+", user_query.lower())[:_FALLBACK_QUERY_MAX_TERMS]
+    if terms:
+        query = " ".join(f"(name:{term} OR o:{term})" for term in terms)
+    else:
+        query = "name:__mtg_search_no_fallback_results__"
+    return GeneratedQuery(
+        query=query,
+        explanation=(
+            "Query generation reached its safety limits; using a conservative keyword fallback."
+        ),
+    )
+
+
 def build_filter_prefix(filters: FilterState) -> str:
     """Convert a FilterState into a Scryfall query prefix string."""
     parts: list[str] = []
@@ -313,19 +348,90 @@ async def generate_query(
         },
     ]
 
-    # Tool-calling loop: intermediate turns use create(), final turn uses parse()
-    while True:
-        resp = await client.chat.completions.create(
-            model=model,
-            messages=messages,
-            tools=[_TAG_SEARCH_TOOL],
-        )
-        if resp.usage:
-            prompt_tokens += resp.usage.prompt_tokens
-            completion_tokens += resp.usage.completion_tokens
-            details = getattr(resp.usage, "prompt_tokens_details", None)
+    def _accumulate_usage(response: object) -> None:
+        nonlocal prompt_tokens, completion_tokens, cached_tokens
+        usage = getattr(response, "usage", None)
+        if usage:
+            prompt_tokens += usage.prompt_tokens
+            completion_tokens += usage.completion_tokens
+            details = getattr(usage, "prompt_tokens_details", None)
             cached_tokens += getattr(details, "cached_tokens", 0) or 0
-        call_count += 1
+
+    def _build_stage_usage() -> StageUsage:
+        return StageUsage(
+            stage_name="query_generation",
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            cached_tokens=cached_tokens,
+            cost_usd=calculate_cost(model, prompt_tokens, completion_tokens, cached_tokens),
+            call_count=call_count,
+        )
+
+    async def _call_with_retries(
+        call_name: str,
+        operation: Callable[[], Awaitable[Any]],
+        validate: Callable[[Any], None] | None = None,
+    ) -> Any | None:
+        nonlocal call_count
+        max_attempts = settings.query_generator_max_retries + 1
+        for attempt in range(1, max_attempts + 1):
+            try:
+                call_count += 1
+                response = await operation()
+                _accumulate_usage(response)
+                if validate is not None:
+                    validate(response)
+                return response
+            except Exception as exc:
+                if attempt == max_attempts:
+                    logger.warning(
+                        "query_generator %s failed after %d attempts: %s",
+                        call_name,
+                        max_attempts,
+                        exc,
+                    )
+                    return None
+
+                delay = _retry_after_seconds(exc)
+                if delay is None:
+                    delay = settings.query_generator_retry_backoff_seconds * (2 ** (attempt - 1))
+                logger.warning(
+                    "query_generator %s failed on attempt %d/%d, retrying in %.2fs: %s",
+                    call_name,
+                    attempt,
+                    max_attempts,
+                    delay,
+                    exc,
+                )
+                if delay > 0:
+                    await asyncio.sleep(delay)
+
+        return None
+
+    def _require_parsed_query(response: Any) -> None:
+        result = response.choices[0].message.parsed
+        if result is None:
+            raise ValueError("Query generator LLM returned an empty structured response")
+
+    def _fallback_result() -> tuple[GeneratedQuery, StageUsage]:
+        return _fallback_generated_query(user_query), _build_stage_usage()
+
+    # Tool-calling loop: intermediate turns use create(), final turn uses parse().
+    # The loop is bounded to keep repeated tool calls from hanging or inflating cost.
+    for tool_round in range(1, settings.query_generator_max_tool_rounds + 1):
+        resp = await _call_with_retries(
+            f"create round {tool_round}",
+            lambda: client.chat.completions.create(
+                model=model,
+                messages=messages,
+                tools=[_TAG_SEARCH_TOOL],
+                timeout=settings.query_generator_timeout_seconds,
+            ),
+        )
+        if resp is None:
+            return _fallback_result()
 
         msg = resp.choices[0].message
         messages.append(msg)  # MUST append before tool results
@@ -334,38 +440,37 @@ async def generate_query(
             messages.pop()
             break
 
+        tool_calls = msg.tool_calls or []
+        if not tool_calls:
+            logger.warning("query_generator received tool_calls finish reason without tool calls")
+            messages.pop()
+            break
+
         # Fan out all parallel tag_search calls concurrently
         tool_results = await asyncio.gather(
-            *[_dispatch_tag_search(tc, tags, settings) for tc in (msg.tool_calls or [])]
+            *[_dispatch_tag_search(tc, tags, settings) for tc in tool_calls]
         )
         for tool_call_id, result in tool_results:
             messages.append({"role": "tool", "tool_call_id": tool_call_id, "content": result})
+    else:
+        logger.warning(
+            "query_generator reached max tool-call rounds (%d); forcing final parse",
+            settings.query_generator_max_tool_rounds,
+        )
 
     # Final structured parse — no tools= so the model must produce content
-    final = await client.beta.chat.completions.parse(
-        model=model,
-        messages=messages,
-        response_format=GeneratedQuery,
+    final = await _call_with_retries(
+        "final parse",
+        lambda: client.beta.chat.completions.parse(
+            model=model,
+            messages=messages,
+            response_format=GeneratedQuery,
+            timeout=settings.query_generator_timeout_seconds,
+        ),
+        validate=_require_parsed_query,
     )
-    if final.usage:
-        prompt_tokens += final.usage.prompt_tokens
-        completion_tokens += final.usage.completion_tokens
-        details = getattr(final.usage, "prompt_tokens_details", None)
-        cached_tokens += getattr(details, "cached_tokens", 0) or 0
-    call_count += 1
-
-    stage_usage = StageUsage(
-        stage_name="query_generation",
-        model=model,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=prompt_tokens + completion_tokens,
-        cached_tokens=cached_tokens,
-        cost_usd=calculate_cost(model, prompt_tokens, completion_tokens, cached_tokens),
-        call_count=call_count,
-    )
+    if final is None:
+        return _fallback_result()
 
     result = final.choices[0].message.parsed
-    if result is None:
-        raise ValueError("Query generator LLM returned an empty structured response")
-    return result, stage_usage
+    return result, _build_stage_usage()
