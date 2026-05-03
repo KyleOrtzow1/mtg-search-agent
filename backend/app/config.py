@@ -49,6 +49,10 @@ class Settings(BaseSettings):
 
     # Search Loop
     max_search_loops: int = 5
+    query_generator_max_tool_rounds: int = Field(default=3, ge=1)
+    query_generator_max_retries: int = Field(default=1, ge=0)
+    query_generator_retry_backoff_seconds: float = Field(default=1.0, ge=0)
+    query_generator_timeout_seconds: float = Field(default=30.0, gt=0)
     evaluation_batch_size: int = 10
     evaluation_max_concurrency: int = 100
     max_evaluated_cards_per_loop: int = 2000
