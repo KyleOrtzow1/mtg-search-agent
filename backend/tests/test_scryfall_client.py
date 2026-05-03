@@ -11,7 +11,7 @@ from app.scryfall.exceptions import ScryfallError
 
 def _make_settings(**overrides: object) -> Settings:
     base = {
-        "jwt_secret": "test-secret-that-is-long-enough-12345",
+        "jwt_secret": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "scryfall_rate_limit_ms": 100,
         "scryfall_max_pages": 2,
         "max_results_per_search": 500,
