@@ -151,7 +151,13 @@ def run_json2ts(schema: dict) -> str:
     use_shell = sys.platform == "win32"
 
     result = subprocess.run(
-        ["pnpm", "exec", "json2ts", "--unreachableDefinitions"],
+        [
+            "pnpm",
+            "exec",
+            "json2ts",
+            "--unreachableDefinitions",
+            "--ignoreMinAndMaxItems",
+        ],
         input=schema_bytes,
         capture_output=True,
         cwd=str(FRONTEND_DIR),

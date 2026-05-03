@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.card import Card, CardResult
 from app.schemas.filters import FilterState
@@ -102,8 +102,15 @@ ServerMessage = Annotated[
 
 class StartSearchMessage(BaseModel):
     type: Literal["start_search"] = "start_search"
-    query: str
+    query: str = Field(min_length=1)
     filters: FilterState
+
+    @field_validator("query", mode="before")
+    @classmethod
+    def _strip_query(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class CancelMessage(BaseModel):

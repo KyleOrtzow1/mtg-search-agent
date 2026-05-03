@@ -77,6 +77,15 @@ def _parse_client_message(raw: str) -> ClientMessage | None:
         return None
 
 
+def _query_length_error(query: str, max_length: int) -> ErrorMessage | None:
+    if len(query) <= max_length:
+        return None
+    return ErrorMessage(
+        message=f"search query must be {max_length} characters or fewer",
+        recoverable=False,
+    )
+
+
 async def _listen_for_messages(
     websocket: WebSocket,
     cancel_event: asyncio.Event,
@@ -169,6 +178,12 @@ async def search_ws(
         msg_type = getattr(msg, "type", None)
         logger.warning("WS unexpected first message type=%s for user=%s", msg_type, user.id)
         await emit(ErrorMessage(message="expected start_search", recoverable=False))
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.close()
+        return
+
+    if query_error := _query_length_error(msg.query, settings.search_query_max_length):
+        await emit(query_error)
         with suppress(WebSocketDisconnect, RuntimeError):
             await websocket.close()
         return
