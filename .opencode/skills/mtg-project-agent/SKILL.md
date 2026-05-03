@@ -16,6 +16,7 @@ Use this skill when the user asks you to work from the `mtg-search-agent` GitHub
 - GitHub Project: https://github.com/users/KyleOrtzow1/projects/2
 - Repository: https://github.com/KyleOrtzow1/mtg-search-agent
 - Project wiki: https://github.com/KyleOrtzow1/mtg-search-agent/wiki
+- local wiki: "C:\Users\flimf\Documents\Projects\mtg-search-agent.wiki"
 - Project name: `Production Readiness Improvements`
 
 The GitHub Project is the source of truth for work selection, status, priority, and phase. The wiki is shared project memory for design decisions, setup notes, production operations, and behavior that should outlive a single PR.
@@ -26,20 +27,23 @@ The GitHub Project is the source of truth for work selection, status, priority, 
 2. Prefer `Status = Todo` issues.
 3. Prioritize `Critical`, then `High`, then `Medium`, then `Low`.
 4. Prefer `quick-win` only when priorities are equal or the user asks for quick wins.
-5. Before starting, check whether the issue already has an open PR or is already `In Progress`.
+5. Before claiming, check whether the issue already has an open PR or is already `In Progress`.
 6. If the issue is already claimed, choose another issue or ask the user if they explicitly requested that issue.
-7. Move the project item to `In Progress` when starting implementation.
-8. Create a branch named `<type>/<issue-number>-short-description`, for example `fix/82-search-input-bounds`.
-9. Read the issue body, evidence, labels, milestone, and project fields before editing code.
-10. Read relevant wiki pages before changing documented areas.
-11. Implement the smallest correct change that satisfies the issue acceptance criteria.
-12. Add or update tests where practical.
-13. Run relevant verification commands.
-14. Update the wiki when the change affects long-lived project knowledge.
-15. Commit with a message that references the issue.
-16. Open a PR with `Fixes #<issue-number>` in the PR body.
-17. Move the project item to `In Review` after opening the PR.
-18. Do not manually close the issue. Let GitHub close it when the linked PR merges.
+7. Move the project item to `In Progress` to claim the issue.
+8. Read the issue body, evidence, labels, milestone, and project fields before planning.
+9. Read relevant wiki pages before planning changes to documented areas.
+10. Inspect relevant code and docs enough to understand the likely change, but do not edit files yet.
+11. Write an explicit implementation plan that includes scope, intended files or areas, test strategy, verification commands, risks, and open questions.
+12. Ask the user clarifying questions instead of making assumptions about unclear design or behavior.
+13. Post the explicit plan as a comment on the GitHub issue thread.
+14. After approval, create a branch named `<type>/<issue-number>-short-description`, for example `fix/82-search-input-bounds`.
+15. Implement the smallest correct change that satisfies the issue acceptance criteria.
+16. Add or update tests where practical.
+17. Run relevant verification commands.
+18. Commit with a message that references the issue.
+19. Open a PR with `Fixes #<issue-number>` in the PR body.
+20. Move the project item to `In Review` after opening the PR.
+21. Do not manually close the issue. Let GitHub close it when the linked PR merges.
 
 ## Project Status Rules
 
@@ -54,31 +58,7 @@ Use `gh issue view <issue-number> --repo KyleOrtzow1/mtg-search-agent --json tit
 
 Use `gh pr list --repo KyleOrtzow1/mtg-search-agent --state open --search "<issue-number>" --json number,title,url` to check for existing PRs.
 
-## Wiki Rules
-
-Read the wiki when you need project context for:
-
-- production deployment
-- runtime configuration
-- authentication or session behavior
-- security posture
-- operational procedures
-- developer setup
-- architecture or prior decisions
-- user-visible behavior that may already be documented
-
-Update the wiki when your change affects:
-
-- production deployment steps
-- required environment variables or defaults
-- auth/session behavior
-- security procedures or assumptions
-- operational runbooks
-- developer setup commands
-- release or verification procedures
-- durable architecture decisions
-
-Prefer concise wiki updates. Do not duplicate implementation details that are obvious from the code. Document decisions, procedures, configuration, and operational consequences.
+Use `gh issue comment <issue-number> --repo KyleOrtzow1/mtg-search-agent --body-file <plan-file>` to post the explicit plan to the issue thread. The plan comment must be posted before implementation begins.
 
 ## PR Requirements
 
@@ -110,6 +90,7 @@ Fixes #<issue-number>
 - Do not close issues manually.
 - Do not force push shared branches.
 - Do not skip tests or hooks unless the user explicitly authorizes it.
+- Do not create a branch, edit files, commit, or open a PR until the user explicitly approves the posted issue plan.
 
 ## Implementation Guidance
 
