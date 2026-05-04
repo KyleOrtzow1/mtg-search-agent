@@ -232,6 +232,41 @@ describe('App route regression coverage', () => {
 		await expectActiveNav(activeLink);
 	});
 
+	it('recovers from an expired access token via refresh and restores the authenticated shell', async () => {
+		let meCallCount = 0;
+		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(input.toString());
+			const method = init?.method ?? 'GET';
+
+			if (url.pathname.endsWith('/api/auth/me')) {
+				meCallCount++;
+				if (meCallCount === 1) return new Response('Unauthorized', { status: 401 });
+				return jsonResponse(DEFAULT_USER);
+			}
+			if (url.pathname.endsWith('/api/auth/refresh') && method === 'POST') {
+				return jsonResponse({ access_token: 'refreshed-token-123' });
+			}
+			if (url.pathname.endsWith('/api/preferences') && method === 'GET') {
+				return jsonResponse(DEFAULT_FILTERS);
+			}
+			if (url.pathname.endsWith('/api/preferences') && method === 'PUT') {
+				return jsonResponse(DEFAULT_FILTERS);
+			}
+			if (url.pathname.endsWith('/api/search/history')) {
+				return jsonResponse({ items: [], total: 0, limit: 20, offset: 0 });
+			}
+			if (url.pathname.endsWith('/api/usage/summary')) {
+				return jsonResponse(DEFAULT_USAGE);
+			}
+			return new Response('Not Found', { status: 404 });
+		});
+
+		renderAt('/settings', { authenticated: true, fetchMock });
+
+		expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+		expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+	});
+
 	it('signs out from the authenticated shell and returns to Login', async () => {
 		const user = userEvent.setup();
 		const fetchMock = buildFetchMock({ authenticated: true });

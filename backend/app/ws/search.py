@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ws", tags=["ws"])
 
 _CLOSE_UNAUTHORIZED = 4401
+_CLOSE_FORBIDDEN = 4403
 
 _client_message_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
@@ -48,6 +49,14 @@ class ActiveSearchEntry:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+async def _validate_origin(websocket: WebSocket, settings: Settings) -> bool:
+    origin = websocket.headers.get("origin")
+    if origin not in settings.cors_allow_origins:
+        await websocket.close(code=_CLOSE_FORBIDDEN)
+        return False
+    return True
 
 
 async def _authenticate(
@@ -132,6 +141,8 @@ async def search_ws(
     settings: Annotated[Settings, Depends(get_settings)],
     openai_client: Annotated[AsyncOpenAI, Depends(get_openai_client)],
 ) -> None:
+    if not await _validate_origin(websocket, settings):
+        return
     await websocket.accept()
 
     try:

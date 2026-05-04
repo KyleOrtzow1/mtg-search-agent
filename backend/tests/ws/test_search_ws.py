@@ -43,13 +43,17 @@ def _cookie_headers(token: str) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+_TRUSTED_ORIGIN = "http://localhost:3000"
+_ORIGIN_HEADERS = {"Origin": _TRUSTED_ORIGIN}
+
+
 async def test_missing_token_closes_4401(ws_setup: None) -> None:
     with pytest.raises(Exception):  # noqa: B017
         async with httpx.AsyncClient(
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client:
-            async with aconnect_ws(_WS_PATH, client) as ws:
+            async with aconnect_ws(_WS_PATH, client, headers=_ORIGIN_HEADERS) as ws:
                 await ws.receive_text()
 
 
@@ -62,7 +66,7 @@ async def test_invalid_token_closes_4401(ws_setup: None) -> None:
             async with aconnect_ws(
                 _WS_PATH,
                 client,
-                headers=_cookie_headers("garbage.token.value"),
+                headers={**_ORIGIN_HEADERS, **_cookie_headers("garbage.token.value")},
             ) as ws:
                 await ws.receive_text()
 
@@ -80,7 +84,9 @@ async def test_query_token_without_cookie_closes_4401(
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client:
-            async with aconnect_ws(f"{_WS_PATH}?token={access_token}", client) as ws:
+            async with aconnect_ws(
+                f"{_WS_PATH}?token={access_token}", client, headers=_ORIGIN_HEADERS
+            ) as ws:
                 await ws.receive_text()
 
 
@@ -94,7 +100,36 @@ async def test_unknown_user_closes_4401(ws_setup: None) -> None:
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client:
-            async with aconnect_ws(_WS_PATH, client, headers=_cookie_headers(token)) as ws:
+            async with aconnect_ws(
+                _WS_PATH, client, headers={**_ORIGIN_HEADERS, **_cookie_headers(token)}
+            ) as ws:
+                await ws.receive_text()
+
+
+# ---------------------------------------------------------------------------
+# Origin validation tests
+# ---------------------------------------------------------------------------
+
+
+async def test_missing_origin_closes(ws_setup: None) -> None:
+    with pytest.raises(Exception):  # noqa: B017
+        async with httpx.AsyncClient(
+            transport=ASGIWebSocketTransport(app=app),
+            base_url="http://test",
+        ) as client:
+            async with aconnect_ws(_WS_PATH, client) as ws:
+                await ws.receive_text()
+
+
+async def test_untrusted_origin_closes(ws_setup: None) -> None:
+    with pytest.raises(Exception):  # noqa: B017
+        async with httpx.AsyncClient(
+            transport=ASGIWebSocketTransport(app=app),
+            base_url="http://test",
+        ) as client:
+            async with aconnect_ws(
+                _WS_PATH, client, headers={"Origin": "http://evil.example.com"}
+            ) as ws:
                 await ws.receive_text()
 
 
