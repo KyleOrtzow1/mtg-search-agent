@@ -12,7 +12,8 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import InvalidTokenError, decode_access_token
+from app.auth.jwt import InvalidTokenError, decode_refresh_token
+from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import Settings, get_settings
 from app.dependencies import get_db, get_openai_client
 from app.models import User
@@ -63,12 +64,12 @@ async def _authenticate(
     db: AsyncSession,
     settings: Settings,
 ) -> User | None:
-    token = websocket.query_params.get("token")
+    token = websocket.cookies.get(REFRESH_COOKIE_NAME)
     if not token:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
     try:
-        user_id = decode_access_token(token, settings)
+        user_id = decode_refresh_token(token, settings)
     except InvalidTokenError:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None

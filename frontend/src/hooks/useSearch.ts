@@ -169,103 +169,98 @@ function buildAccumulatedStats(
 	};
 }
 
-export function useSearch(token: string | null) {
+export function useSearch() {
 	const [state, setState] = useState<SearchState>(INITIAL_STATE);
 	const wsRef = useRef<SearchWebSocket | null>(null);
 
-	const startSearch = useCallback(
-		(query: string, filters: FilterState) => {
-			if (!token) return;
+	const startSearch = useCallback((query: string, filters: FilterState) => {
+		wsRef.current?.close();
+		setState({ ...INITIAL_STATE, status: 'connecting', submittedQuery: query });
 
-			wsRef.current?.close();
-			setState({ ...INITIAL_STATE, status: 'connecting', submittedQuery: query });
+		const ws = createSearchWebSocket();
+		wsRef.current = ws;
 
-			const ws = createSearchWebSocket(token);
-			wsRef.current = ws;
+		ws.onMessage((msg) => {
+			switch (msg.type) {
+				case 'search_started':
+					setState((prev) => ({
+						...prev,
+						status: 'searching',
+						maxLoops: msg.max_loops,
+					}));
+					break;
+				case 'loop_started':
+					setState((prev) => ({
+						...prev,
+						currentLoop: msg.iteration,
+						phase: 'generating',
+						currentQuery: null,
+						evalProgress: null,
+					}));
+					break;
+				case 'query_generated':
+					setState((prev) => ({ ...prev, currentQuery: msg.query, phase: 'searching' }));
+					break;
+				case 'scryfall_results':
+					setState((prev) => ({
+						...prev,
+						cards: appendPendingCards(prev.cards, msg.cards),
+						phase: 'evaluating',
+					}));
+					break;
+				case 'evaluation_progress':
+					setState((prev) => ({
+						...prev,
+						evalProgress: { evaluated: msg.cards_evaluated, total: msg.total_cards },
+						phase: 'evaluating',
+					}));
+					break;
+				case 'evaluation_batch':
+					setState((prev) => ({
+						...prev,
+						cards: mergeEvaluatedCards(prev.cards, msg.results),
+					}));
+					break;
+				case 'evaluation_complete':
+					setState((prev) => ({
+						...prev,
+						stats: buildAccumulatedStats(prev.stats, prev.cards, msg.stats),
+					}));
+					break;
+				case 'search_complete':
+					setState((prev) => ({
+						...prev,
+						status: 'complete',
+						phase: null,
+					}));
+					ws.close();
+					break;
+				case 'search_in_progress':
+					setState((prev) => ({
+						...prev,
+						status: 'searching',
+						currentQuery: msg.query,
+					}));
+					break;
+				case 'cancelled':
+					setState((prev) => ({ ...prev, status: 'cancelled', phase: null }));
+					ws.close();
+					break;
+				case 'error':
+					setState((prev) => ({ ...prev, status: 'error', error: msg.message, phase: null }));
+					ws.close();
+					break;
+				default:
+					break;
+			}
+		});
 
-			ws.onMessage((msg) => {
-				switch (msg.type) {
-					case 'search_started':
-						setState((prev) => ({
-							...prev,
-							status: 'searching',
-							maxLoops: msg.max_loops,
-						}));
-						break;
-					case 'loop_started':
-						setState((prev) => ({
-							...prev,
-							currentLoop: msg.iteration,
-							phase: 'generating',
-							currentQuery: null,
-							evalProgress: null,
-						}));
-						break;
-					case 'query_generated':
-						setState((prev) => ({ ...prev, currentQuery: msg.query, phase: 'searching' }));
-						break;
-					case 'scryfall_results':
-						setState((prev) => ({
-							...prev,
-							cards: appendPendingCards(prev.cards, msg.cards),
-							phase: 'evaluating',
-						}));
-						break;
-					case 'evaluation_progress':
-						setState((prev) => ({
-							...prev,
-							evalProgress: { evaluated: msg.cards_evaluated, total: msg.total_cards },
-							phase: 'evaluating',
-						}));
-						break;
-					case 'evaluation_batch':
-						setState((prev) => ({
-							...prev,
-							cards: mergeEvaluatedCards(prev.cards, msg.results),
-						}));
-						break;
-					case 'evaluation_complete':
-						setState((prev) => ({
-							...prev,
-							stats: buildAccumulatedStats(prev.stats, prev.cards, msg.stats),
-						}));
-						break;
-					case 'search_complete':
-						setState((prev) => ({
-							...prev,
-							status: 'complete',
-							phase: null,
-						}));
-						ws.close();
-						break;
-					case 'search_in_progress':
-						setState((prev) => ({
-							...prev,
-							status: 'searching',
-							currentQuery: msg.query,
-						}));
-						break;
-					case 'cancelled':
-						setState((prev) => ({ ...prev, status: 'cancelled', phase: null }));
-						ws.close();
-						break;
-					case 'error':
-						setState((prev) => ({ ...prev, status: 'error', error: msg.message, phase: null }));
-						ws.close();
-						break;
-					default:
-						break;
-				}
-			});
-
-			// Send start after a tick so the WebSocket has a chance to transition
-			// to OPEN — avoids queue-drain edge cases in certain environments.
-			setTimeout(() => {
-				ws.send({ type: 'start_search', query, filters });
-			}, 0);
-		},
-		[token]
-	);
+		// Send start after a tick so the WebSocket has a chance to transition
+		// to OPEN — avoids queue-drain edge cases in certain environments.
+		setTimeout(() => {
+			ws.send({ type: 'start_search', query, filters });
+		}, 0);
+	}, []);
 
 	const cancel = useCallback(() => {
 		wsRef.current?.send({ type: 'cancel' });

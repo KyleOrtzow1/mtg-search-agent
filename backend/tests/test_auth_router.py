@@ -21,8 +21,11 @@ _COMMON_WHITELIST = [
 ]
 
 
-def _settings_with_whitelist(*emails: str) -> Settings:
-    return Settings(beta_whitelist_emails=",".join(emails))  # pyright: ignore[reportCallIssue]
+def _settings_with_whitelist(*emails: str, auth_cookie_secure: bool = True) -> Settings:
+    return Settings(  # pyright: ignore[reportCallIssue]
+        beta_whitelist_emails=",".join(emails),
+        auth_cookie_secure=auth_cookie_secure,
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -162,6 +165,31 @@ async def test_callback_sets_refresh_cookie(
     assert resp.status_code == 200
     cookie = _extract_refresh_cookie(resp)
     assert cookie  # non-empty JWT string
+    set_cookie = resp.headers.get("set-cookie", "")
+    assert "path=/" in set_cookie.lower()
+    assert "httponly" in set_cookie.lower()
+    assert "secure" in set_cookie.lower()
+
+
+async def test_callback_can_set_insecure_refresh_cookie_for_local_dev(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(
+        "a@b.com",
+        auth_cookie_secure=False,
+    )
+    override_google_user_info(
+        GoogleUserInfo(sub="s1-local", email="a@b.com", name="A", picture=None)
+    )
+
+    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+
+    assert resp.status_code == 200
+    set_cookie = resp.headers.get("set-cookie", "")
+    assert "path=/" in set_cookie.lower()
+    assert "httponly" in set_cookie.lower()
+    assert "secure" not in set_cookie.lower()
 
 
 async def test_refresh_returns_new_access_token(
@@ -220,10 +248,13 @@ async def test_logout_clears_cookie(
 
     resp = await client.post("/api/auth/logout")
     assert resp.status_code == 204
-    # The Set-Cookie header should clear the cookie (max-age=0 or expires in the past)
-    set_cookie = resp.headers.get("set-cookie", "")
-    assert "refresh_token" in set_cookie
-    assert "max-age=0" in set_cookie.lower() or "expires=" in set_cookie.lower()
+    # Clear both the current root-scoped cookie and legacy /api/auth-scoped cookies.
+    set_cookies = resp.headers.get_list("set-cookie")
+    assert any("refresh_token" in value and "path=/;" in value.lower() for value in set_cookies)
+    assert any(
+        "refresh_token" in value and "path=/api/auth" in value.lower() for value in set_cookies
+    )
+    assert all("max-age=0" in value.lower() or "expires=" in value.lower() for value in set_cookies)
 
 
 # --- whitelist tests ---

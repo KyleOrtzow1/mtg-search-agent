@@ -12,7 +12,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from app.auth.jwt import create_access_token
+from app.auth.jwt import create_access_token, create_refresh_token
+from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import get_settings
 from app.main import app
 from httpx_ws import aconnect_ws
@@ -33,8 +34,8 @@ _CANCEL = json.dumps({"type": "cancel"})
 _WS_PATH = "/ws/search"
 
 
-def _url(token: str) -> str:
-    return f"{_WS_PATH}?token={token}"
+def _cookie_headers(token: str) -> dict[str, str]:
+    return {"Cookie": f"{REFRESH_COOKIE_NAME}={token}"}
 
 
 # ---------------------------------------------------------------------------
@@ -63,7 +64,28 @@ async def test_invalid_token_closes_4401(ws_setup: None) -> None:
             base_url="http://test",
         ) as client:
             async with aconnect_ws(
-                _WS_PATH + "?token=garbage.token.value", client, headers=_ORIGIN_HEADERS
+                _WS_PATH,
+                client,
+                headers={**_ORIGIN_HEADERS, **_cookie_headers("garbage.token.value")},
+            ) as ws:
+                await ws.receive_text()
+
+
+async def test_query_token_without_cookie_closes_4401(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+) -> None:
+    user, _refresh_token = authenticated_user
+    settings = get_settings()
+    access_token = create_access_token(user.id, settings)
+
+    with pytest.raises(Exception):  # noqa: B017
+        async with httpx.AsyncClient(
+            transport=ASGIWebSocketTransport(app=app),
+            base_url="http://test",
+        ) as client:
+            async with aconnect_ws(
+                f"{_WS_PATH}?token={access_token}", client, headers=_ORIGIN_HEADERS
             ) as ws:
                 await ws.receive_text()
 
@@ -71,14 +93,16 @@ async def test_invalid_token_closes_4401(ws_setup: None) -> None:
 async def test_unknown_user_closes_4401(ws_setup: None) -> None:
     """Valid JWT but for a user_id that doesn't exist in the DB."""
     settings = get_settings()
-    token = create_access_token(uuid4(), settings)
+    token = create_refresh_token(uuid4(), settings)
 
     with pytest.raises(Exception):  # noqa: B017
         async with httpx.AsyncClient(
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client:
-            async with aconnect_ws(_url(token), client, headers=_ORIGIN_HEADERS) as ws:
+            async with aconnect_ws(
+                _WS_PATH, client, headers={**_ORIGIN_HEADERS, **_cookie_headers(token)}
+            ) as ws:
                 await ws.receive_text()
 
 

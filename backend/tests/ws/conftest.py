@@ -2,12 +2,12 @@
 Fixtures for WebSocket integration tests.
 
 Fixture hierarchy (in addition to session-scoped fixtures in tests/conftest.py):
-  authenticated_user  (function) — inserts a User row, returns (user, access_token)
+  authenticated_user  (function) — inserts a User row, returns (user, refresh_token)
   fake_orchestrator   (function) — patches SearchOrchestrator with a controllable fake
   ws_setup            (function) — sets up app.state stubs + dependency override
 
 Module-level helper:
-  ws_connect(token)   — asynccontextmanager that creates a fresh httpx.AsyncClient
+  ws_connect(token)   — asynccontextmanager that creates a fresh cookie-authenticated client
                         (and its anyio cancel scope) inside the calling task, so
                         teardown never crosses task boundaries.
 """
@@ -23,12 +23,17 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 import httpx
 import pytest
 import pytest_asyncio
+from app.auth.jwt import create_refresh_token
+from app.auth.router import REFRESH_COOKIE_NAME
+from app.config import get_settings
 from app.dependencies import get_db
 from app.main import app
+from app.models import User
 from app.schemas.websocket import (
     CancelledMessage,
     SearchCompleteMessage,
@@ -61,7 +66,9 @@ async def ws_connect(
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client,
-        aconnect_ws(f"{path}?token={token}", client, headers={"Origin": origin}) as ws,
+        aconnect_ws(
+            path, client, headers={"Origin": origin, "Cookie": f"{REFRESH_COOKIE_NAME}={token}"}
+        ) as ws,
     ):
         yield ws
 
@@ -134,6 +141,23 @@ def fake_orchestrator() -> Any:
 
     with patch("app.ws.search.SearchOrchestrator", side_effect=_factory):
         yield handle
+
+
+@pytest_asyncio.fixture
+async def authenticated_user(db_session: AsyncSession) -> tuple[User, str]:
+    """Insert a User row and return (user, refresh_token)."""
+    user = User(
+        google_sub=f"sub-{uuid4()}",
+        email=f"test-{uuid4()}@example.com",
+        name="Test User",
+    )
+    db_session.add(user)
+    await db_session.flush()
+    await db_session.refresh(user)
+
+    settings = get_settings()
+    token = create_refresh_token(user.id, settings)
+    return user, token
 
 
 @pytest_asyncio.fixture
