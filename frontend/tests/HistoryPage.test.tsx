@@ -122,6 +122,8 @@ function buildFetchMock({
 	return vi.fn(async (input: RequestInfo | URL) => {
 		const url = new URL(input.toString());
 
+		if (url.pathname.endsWith('/api/auth/refresh'))
+			return jsonResponse({ access_token: 'token-123' });
 		if (url.pathname.endsWith('/api/auth/me')) return jsonResponse(DEFAULT_USER);
 
 		if (url.pathname.endsWith('/api/search/history')) {
@@ -150,7 +152,6 @@ function buildFetchMock({
 }
 
 function renderHistory(fetchMock: ReturnType<typeof buildFetchMock>) {
-	localStorage.setItem('auth_token', 'token-123');
 	vi.stubGlobal('fetch', fetchMock);
 	window.history.replaceState({}, '', '/history');
 	return render(<App />);
@@ -252,7 +253,9 @@ describe('History page', () => {
 					total: 3,
 				},
 				'session-a:50': {
-					items: [makeHistoryCard({ card_id: 'card-3', name: 'Spectral Galleon', power_score: 8.1 })],
+					items: [
+						makeHistoryCard({ card_id: 'card-3', name: 'Spectral Galleon', power_score: 8.1 }),
+					],
 					total: 3,
 				},
 			},
@@ -261,14 +264,22 @@ describe('History page', () => {
 		renderHistory(fetchMock);
 		const user = userEvent.setup();
 
-		expect(await screen.findByRole('button', { name: /Aggro Dimir synergies/i })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('button', { name: /Aggro Dimir synergies/i })
+		).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: 'Load more sessions' }));
-		expect(await screen.findByRole('button', { name: /Mono-Green Ramp Utility/i })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('button', { name: /Mono-Green Ramp Utility/i })
+		).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: /Aggro Dimir synergies/i }));
-		expect(await screen.findByRole('heading', { name: 'Aggro Dimir synergies' })).toBeInTheDocument();
-		expect(await screen.findByRole('heading', { name: 'Shadow-Core Infiltrator' })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('heading', { name: 'Aggro Dimir synergies' })
+		).toBeInTheDocument();
+		expect(
+			await screen.findByRole('heading', { name: 'Shadow-Core Infiltrator' })
+		).toBeInTheDocument();
 		expect(screen.getByRole('heading', { name: 'Mana-Vault Siphon' })).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: 'Load more cards' }));
@@ -295,15 +306,21 @@ describe('History page', () => {
 		renderHistory(fetchMock);
 		const user = userEvent.setup();
 
-		expect(await screen.findByRole('button', { name: /Control-heavy artifacts/i })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('button', { name: /Control-heavy artifacts/i })
+		).toBeInTheDocument();
 		await user.click(screen.getByRole('button', { name: /Control-heavy artifacts/i }));
 
-		expect(await screen.findByRole('heading', { name: 'Control-heavy artifacts' })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('heading', { name: 'Control-heavy artifacts' })
+		).toBeInTheDocument();
 		expect(await screen.findByRole('heading', { name: 'Control Prism' })).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: 'Load more sessions' }));
 
-		expect(await screen.findByRole('button', { name: /Mono-Green Ramp Utility/i })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('button', { name: /Mono-Green Ramp Utility/i })
+		).toBeInTheDocument();
 		expect(screen.getByRole('heading', { name: 'Control-heavy artifacts' })).toBeInTheDocument();
 		expect(screen.getByRole('heading', { name: 'Control Prism' })).toBeInTheDocument();
 	});
@@ -326,7 +343,9 @@ describe('History page', () => {
 		renderHistory(fetchMock);
 		const user = userEvent.setup();
 
-		expect(await screen.findByRole('button', { name: /Aggro Dimir synergies/i })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('button', { name: /Aggro Dimir synergies/i })
+		).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: /Aggro Dimir synergies/i }));
 		await user.click(screen.getByRole('button', { name: /Control-heavy artifacts/i }));
@@ -340,7 +359,9 @@ describe('History page', () => {
 			})
 		);
 
-		expect(await screen.findByRole('heading', { name: 'Control-heavy artifacts' })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('heading', { name: 'Control-heavy artifacts' })
+		).toBeInTheDocument();
 		expect(await screen.findByRole('heading', { name: 'Control Prism' })).toBeInTheDocument();
 
 		firstDeferred.resolve(
@@ -355,7 +376,9 @@ describe('History page', () => {
 		await waitFor(() => {
 			expect(screen.getByRole('heading', { name: 'Control-heavy artifacts' })).toBeInTheDocument();
 			expect(screen.getByRole('heading', { name: 'Control Prism' })).toBeInTheDocument();
-			expect(screen.queryByRole('heading', { name: 'Shadow-Core Infiltrator' })).not.toBeInTheDocument();
+			expect(
+				screen.queryByRole('heading', { name: 'Shadow-Core Infiltrator' })
+			).not.toBeInTheDocument();
 		});
 	});
 });

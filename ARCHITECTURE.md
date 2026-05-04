@@ -428,14 +428,15 @@ Search requests are validated before query generation, Scryfall requests, or LLM
 3. Frontend sends auth code to `POST /api/auth/google/callback`
 4. Backend exchanges code with Google for user info (ID, email, name, avatar)
 5. Backend creates or finds user in `users` table
-6. Backend issues JWT (access token + refresh token)
-7. All subsequent API/WebSocket requests include JWT
-8. Entire application is behind auth — no unauthenticated access in v1
+6. Backend issues a short-lived access token and an HTTP-only refresh cookie
+7. Frontend keeps the access token in memory for REST bearer-token requests
+8. WebSocket search authenticates with the HTTP-only refresh cookie, not a URL token
+9. Entire application is behind auth — no unauthenticated access in v1
 
 ### JWT Session Management
 
-- Access token: short-lived (30 minutes)
-- Refresh token: longer-lived (7 days), stored as httpOnly cookie
+- Access token: short-lived (30 minutes), stored only in frontend memory
+- Refresh token: longer-lived (7 days), stored as an HTTP-only cookie
 - Refresh endpoint: `POST /api/auth/refresh`
 - Each refresh token carries a `jti` (JWT ID) claim; its SHA-256 hash is stored in the `refresh_tokens` table.
 - On refresh, the presented token is verified against the stored hash, the old row is revoked, and a replacement token is issued and persisted (rotation).
@@ -503,7 +504,7 @@ Search requests are validated before query generation, Scryfall requests, or LLM
 ### Connection
 
 ```
-ws://host/ws/search?token=<jwt>
+ws://host/ws/search
 ```
 
 ### Client -> Server Messages
@@ -648,6 +649,7 @@ BETA_WHITELIST_EMAILS=<comma_separated_emails>
 
 # JWT
 JWT_SECRET=<random_256bit_secret>
+AUTH_COOKIE_SECURE=true
 ```
 
 ---
@@ -660,7 +662,7 @@ JWT_SECRET=<random_256bit_secret>
 |---|---|---|
 | POST | `/api/auth/google/callback` | Exchange Google auth code for JWT |
 | POST | `/api/auth/refresh` | Refresh access token |
-| POST | `/api/auth/logout` | Invalidate refresh token |
+| POST | `/api/auth/logout` | Delete refresh cookie |
 | GET | `/api/auth/me` | Get current user info |
 
 ### Search
