@@ -8,8 +8,8 @@ export interface SearchWebSocket {
 	close: () => void;
 }
 
-export function createSearchWebSocket(token: string): SearchWebSocket {
-	const ws = new WebSocket(`${WS_URL}/ws/search?token=${encodeURIComponent(token)}`);
+export function createSearchWebSocket(): SearchWebSocket {
+	const ws = new WebSocket(`${WS_URL}/ws/search`);
 	let messageCallback: ((msg: ServerMessage) => void) | null = null;
 	const queue: string[] = [];
 
