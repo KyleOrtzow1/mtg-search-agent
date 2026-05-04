@@ -48,6 +48,7 @@ function buildFetchMock({
 	return vi.fn(async (input: RequestInfo | URL) => {
 		const url = input.toString();
 
+		if (url.endsWith('/api/auth/refresh')) return jsonResponse({ access_token: 'token-123' });
 		if (url.endsWith('/api/auth/me')) return jsonResponse(user);
 		if (url.endsWith('/api/usage/summary')) {
 			if (usageStatus !== 200) return new Response('Server error', { status: usageStatus });
@@ -59,7 +60,6 @@ function buildFetchMock({
 }
 
 function renderSettings(fetchMock = buildFetchMock()) {
-	localStorage.setItem('auth_token', 'token-123');
 	vi.stubGlobal('fetch', fetchMock);
 	window.history.replaceState({}, '', '/settings');
 	return render(<App />);

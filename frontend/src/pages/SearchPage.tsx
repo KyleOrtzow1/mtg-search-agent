@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useAuth } from '../auth/AuthProvider';
 import CardGrid from '../components/CardGrid';
 import FilterPanel from '../components/FilterPanel';
 import SearchBar from '../components/SearchBar';
@@ -47,9 +46,8 @@ function countActiveFilters(filters: FilterState): number {
 }
 
 export default function SearchPage() {
-	const { token } = useAuth();
 	const { filters, updateFilters } = useFilters();
-	const search = useSearch(token);
+	const search = useSearch();
 	const [filtersOpen, setFiltersOpen] = useState(false);
 
 	const isSearching = search.status === 'connecting' || search.status === 'searching';

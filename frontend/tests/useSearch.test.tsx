@@ -76,7 +76,7 @@ describe('useSearch', () => {
 	});
 
 	it('streams raw cards, merges evaluation batches, and keeps the live card pool after completion', () => {
-		const { result } = renderHook(() => useSearch('token-123'));
+		const { result } = renderHook(() => useSearch());
 
 		act(() => {
 			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
@@ -127,7 +127,7 @@ describe('useSearch', () => {
 	});
 
 	it('accumulates stats across loops instead of replacing them with the latest loop payload', () => {
-		const { result } = renderHook(() => useSearch('token-123'));
+		const { result } = renderHook(() => useSearch());
 
 		act(() => {
 			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
@@ -144,7 +144,13 @@ describe('useSearch', () => {
 				cached: 0,
 				cards: [
 					makeCard({ id: 'loop1-a', name: 'First Loop Mage', cmc: 2 }),
-					makeCard({ id: 'loop1-b', name: 'First Loop Ritual', cmc: 4, colors: ['B'], color_identity: ['B'] }),
+					makeCard({
+						id: 'loop1-b',
+						name: 'First Loop Ritual',
+						cmc: 4,
+						colors: ['B'],
+						color_identity: ['B'],
+					}),
 				],
 			});
 			websocketMock.emit({
@@ -201,7 +207,15 @@ describe('useSearch', () => {
 				total_returned: 3,
 				new_cards: 1,
 				cached: 2,
-				cards: [makeCard({ id: 'loop2-a', name: 'Second Loop Drake', cmc: 3, colors: ['U'], color_identity: ['U'] })],
+				cards: [
+					makeCard({
+						id: 'loop2-a',
+						name: 'Second Loop Drake',
+						cmc: 3,
+						colors: ['U'],
+						color_identity: ['U'],
+					}),
+				],
 			});
 			websocketMock.emit({
 				type: 'evaluation_batch',
