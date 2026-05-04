@@ -438,7 +438,10 @@ Search requests are validated before query generation, Scryfall requests, or LLM
 - Access token: short-lived (30 minutes), stored only in frontend memory
 - Refresh token: longer-lived (7 days), stored as an HTTP-only cookie
 - Refresh endpoint: `POST /api/auth/refresh`
-- Logout endpoint: `POST /api/auth/logout` deletes the refresh cookie
+- Each refresh token carries a `jti` (JWT ID) claim; its SHA-256 hash is stored in the `refresh_tokens` table.
+- On refresh, the presented token is verified against the stored hash, the old row is revoked, and a replacement token is issued and persisted (rotation).
+- On logout, the presented refresh token is revoked server-side before the cookie is cleared.
+- Tokens without a stored `jti` backing row (e.g. pre-migration cookies) are rejected and require re-login.
 
 ---
 
@@ -467,6 +470,17 @@ Search requests are validated before query generation, Scryfall requests, or LLM
 | default_max_cmc | INTEGER | Default CMC cap |
 | created_at | TIMESTAMP | |
 | updated_at | TIMESTAMP | |
+
+### refresh_tokens
+
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| user_id | UUID | FK -> users.id (CASCADE DELETE) |
+| token_hash | VARCHAR(64) | SHA-256 hex digest of the `jti` claim; unique index |
+| expires_at | TIMESTAMP | Mirrors JWT `exp`; used to prune stale rows |
+| created_at | TIMESTAMP | |
+| revoked_at | TIMESTAMP | NULL = active; set on logout or rotation |
 
 ### search_sessions
 

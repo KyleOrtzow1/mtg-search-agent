@@ -156,7 +156,7 @@ async def authenticated_user(db_session: AsyncSession) -> tuple[User, str]:
     await db_session.refresh(user)
 
     settings = get_settings()
-    token = create_refresh_token(user.id, settings)
+    token, _jti = create_refresh_token(user.id, settings)
     return user, token
 
 

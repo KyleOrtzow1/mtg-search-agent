@@ -69,11 +69,11 @@ async def _authenticate(
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
     try:
-        user_id = decode_refresh_token(token, settings)
+        claims = decode_refresh_token(token, settings)
     except InvalidTokenError:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
-    user = await db.scalar(select(User).where(User.id == user_id))
+    user = await db.scalar(select(User).where(User.id == claims.user_id))
     if user is None:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
