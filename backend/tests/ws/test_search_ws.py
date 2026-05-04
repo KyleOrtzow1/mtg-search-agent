@@ -87,7 +87,7 @@ async def test_query_token_without_cookie_closes_4401(
 async def test_unknown_user_closes_4401(ws_setup: None) -> None:
     """Valid JWT but for a user_id that doesn't exist in the DB."""
     settings = get_settings()
-    token = create_refresh_token(uuid4(), settings)
+    token, _jti = create_refresh_token(uuid4(), settings)
 
     with pytest.raises(Exception):  # noqa: B017
         async with httpx.AsyncClient(
