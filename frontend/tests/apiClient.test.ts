@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, NetworkError, apiClient } from '../src/api/client';
+import { ApiError, NetworkError, apiClient, clearAccessToken } from '../src/api/client';
 
 function ok(body: unknown): Response {
 	return new Response(JSON.stringify(body), {
@@ -24,6 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	clearAccessToken();
 	vi.unstubAllGlobals();
 	localStorage.clear();
 });
@@ -85,7 +86,6 @@ describe('error normalization', () => {
 describe('refresh retry', () => {
 	it('retries with a new token after a successful refresh on 401', async () => {
 		const user = { id: '1', email: 'a@b.com', name: 'A', avatar_url: null };
-		localStorage.setItem('auth_token', 'expired-token');
 		let meCallCount = 0;
 
 		vi.stubGlobal(
@@ -106,7 +106,6 @@ describe('refresh retry', () => {
 		const result = await apiClient.get('/api/auth/me');
 		expect(result).toEqual(user);
 		expect(meCallCount).toBe(2);
-		expect(localStorage.getItem('auth_token')).toBe('new-token');
 	});
 
 	it('propagates the original 401 when refresh returns a non-ok response', async () => {
@@ -179,24 +178,29 @@ describe('refresh retry', () => {
 		expect(capturedCredentials).toBe('include');
 	});
 
-	it('updates localStorage with the refreshed token', async () => {
-		localStorage.setItem('auth_token', 'stale');
+	it('stores the refreshed token in memory for subsequent requests', async () => {
 		let meCallCount = 0;
+		let followUpAuthHeader: string | null = null;
 
 		vi.stubGlobal(
 			'fetch',
-			vi.fn(async (input: RequestInfo | URL) => {
+			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = input.toString();
 				if (url.includes('/api/auth/me')) {
 					meCallCount++;
 					return meCallCount === 1 ? fail('Unauthorized', 401) : ok({ id: '1' });
 				}
 				if (url.includes('/api/auth/refresh')) return ok({ access_token: 'stored-token' });
+				if (url.includes('/api/test')) {
+					followUpAuthHeader = new Headers(init?.headers as HeadersInit).get('Authorization');
+					return ok({ result: true });
+				}
 				return fail('Not Found', 404);
 			})
 		);
 
 		await apiClient.get('/api/auth/me');
-		expect(localStorage.getItem('auth_token')).toBe('stored-token');
+		await apiClient.get('/api/test');
+		expect(followUpAuthHeader).toBe('Bearer stored-token');
 	});
 });
