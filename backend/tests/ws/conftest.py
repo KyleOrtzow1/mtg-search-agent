@@ -50,7 +50,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @contextlib.asynccontextmanager
-async def ws_connect(token: str, path: str = "/ws/search"):
+async def ws_connect(
+    token: str,
+    path: str = "/ws/search",
+    *,
+    origin: str = "http://localhost:3000",
+):
     """Open a WebSocket to the test app.
 
     Creates a fresh httpx.AsyncClient (and the anyio cancel scope inside it)
@@ -61,7 +66,9 @@ async def ws_connect(token: str, path: str = "/ws/search"):
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client,
-        aconnect_ws(path, client, headers={"Cookie": f"{REFRESH_COOKIE_NAME}={token}"}) as ws,
+        aconnect_ws(
+            path, client, headers={"Origin": origin, "Cookie": f"{REFRESH_COOKIE_NAME}={token}"}
+        ) as ws,
     ):
         yield ws
 
