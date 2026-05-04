@@ -10,6 +10,13 @@ export class ApiError extends Error {
 	}
 }
 
+export class NetworkError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'NetworkError';
+	}
+}
+
 function getToken(): string | null {
 	return localStorage.getItem('auth_token');
 }
@@ -19,18 +26,92 @@ function authHeaders(): HeadersInit {
 	return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const res = await fetch(`${API_URL}${path}`, {
-		method,
-		headers: {
-			'Content-Type': 'application/json',
-			...authHeaders(),
-		},
-		body: body !== undefined ? JSON.stringify(body) : undefined,
-	});
-	if (!res.ok) {
-		throw new ApiError(res.status, await res.text());
+async function parseErrorMessage(res: Response): Promise<string> {
+	const text = await res.text();
+	try {
+		const json: unknown = JSON.parse(text);
+		if (json !== null && typeof json === 'object' && !Array.isArray(json)) {
+			const { detail } = json as { detail?: unknown };
+			if (detail !== undefined) {
+				return typeof detail === 'string' ? detail : JSON.stringify(detail);
+			}
+		}
+	} catch {
+		// not JSON
 	}
+	return text || res.statusText || String(res.status);
+}
+
+let inflightRefresh: Promise<string | null> | null = null;
+
+async function attemptRefresh(): Promise<string | null> {
+	if (inflightRefresh) return inflightRefresh;
+	inflightRefresh = (async () => {
+		try {
+			const res = await fetch(`${API_URL}/api/auth/refresh`, {
+				method: 'POST',
+				credentials: 'include',
+			});
+			if (!res.ok) return null;
+			const data = (await res.json()) as { access_token: string };
+			localStorage.setItem('auth_token', data.access_token);
+			return data.access_token;
+		} catch {
+			return null;
+		} finally {
+			inflightRefresh = null;
+		}
+	})();
+	return inflightRefresh;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+	const isRefreshPath = path === '/api/auth/refresh';
+	const bodyStr = body !== undefined ? JSON.stringify(body) : undefined;
+
+	let res: Response;
+	try {
+		res = await fetch(`${API_URL}${path}`, {
+			method,
+			headers: {
+				'Content-Type': 'application/json',
+				...authHeaders(),
+			},
+			credentials: 'include',
+			body: bodyStr,
+		});
+	} catch (err) {
+		throw new NetworkError(err instanceof Error ? err.message : 'Network request failed');
+	}
+
+	if (res.status === 401 && !isRefreshPath) {
+		const newToken = await attemptRefresh();
+		if (newToken) {
+			let retryRes: Response;
+			try {
+				retryRes = await fetch(`${API_URL}${path}`, {
+					method,
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${newToken}`,
+					},
+					credentials: 'include',
+					body: bodyStr,
+				});
+			} catch (err) {
+				throw new NetworkError(err instanceof Error ? err.message : 'Network request failed');
+			}
+			if (!retryRes.ok) {
+				throw new ApiError(retryRes.status, await parseErrorMessage(retryRes));
+			}
+			return retryRes.json() as Promise<T>;
+		}
+	}
+
+	if (!res.ok) {
+		throw new ApiError(res.status, await parseErrorMessage(res));
+	}
+
 	return res.json() as Promise<T>;
 }
 

@@ -55,6 +55,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 			.then((me) => {
 				if (isCancelled) return;
 				setUser(me);
+				const storedToken = localStorage.getItem('auth_token');
+				if (storedToken) setToken(storedToken);
 			})
 			.catch(() => {
 				if (isCancelled) return;
