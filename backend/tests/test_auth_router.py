@@ -5,7 +5,7 @@ import pytest
 from app.auth.google import GoogleUserInfo
 from app.config import Settings, get_settings
 from app.main import app
-from app.models import User
+from app.models import RefreshToken, User
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +18,9 @@ _COMMON_WHITELIST = [
     "b@b.com",
     "c@b.com",
     "d@b.com",
+    "e@b.com",
+    "f@b.com",
+    "g@b.com",
 ]
 
 
@@ -164,6 +167,20 @@ async def test_callback_sets_refresh_cookie(
     assert cookie  # non-empty JWT string
 
 
+async def test_login_stores_refresh_token_in_db(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+    db_session: AsyncSession,
+) -> None:
+    override_google_user_info(GoogleUserInfo(sub="s5", email="e@b.com", name="E", picture=None))
+    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert resp.status_code == 200
+
+    rows = (await db_session.scalars(select(RefreshToken))).all()
+    assert len(rows) == 1
+    assert rows[0].revoked_at is None
+
+
 async def test_refresh_returns_new_access_token(
     client: AsyncClient,
     override_google_user_info: Callable[[GoogleUserInfo], None],
@@ -198,6 +215,27 @@ async def test_refresh_rotates_cookie(
     assert second_refresh  # non-empty; may equal first if issued within same second
 
 
+async def test_refresh_reuse_rejected(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    override_google_user_info(GoogleUserInfo(sub="s6", email="f@b.com", name="F", picture=None))
+    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    first_cookie = _extract_refresh_cookie(login_resp)
+
+    # First use — succeeds and rotates the token
+    resp1 = await client.post(
+        "/api/auth/refresh", headers={"Cookie": f"refresh_token={first_cookie}"}
+    )
+    assert resp1.status_code == 200
+
+    # Second use of the same (now-revoked) token — must be rejected
+    resp2 = await client.post(
+        "/api/auth/refresh", headers={"Cookie": f"refresh_token={first_cookie}"}
+    )
+    assert resp2.status_code == 401
+
+
 async def test_refresh_without_cookie_returns_401(client: AsyncClient) -> None:
     resp = await client.post("/api/auth/refresh")
     assert resp.status_code == 401
@@ -224,6 +262,32 @@ async def test_logout_clears_cookie(
     set_cookie = resp.headers.get("set-cookie", "")
     assert "refresh_token" in set_cookie
     assert "max-age=0" in set_cookie.lower() or "expires=" in set_cookie.lower()
+
+
+async def test_logout_revokes_refresh_token(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+    db_session: AsyncSession,
+) -> None:
+    override_google_user_info(GoogleUserInfo(sub="s7", email="g@b.com", name="G", picture=None))
+    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    refresh_cookie = _extract_refresh_cookie(login_resp)
+
+    # Logout while passing the refresh cookie
+    resp = await client.post(
+        "/api/auth/logout", headers={"Cookie": f"refresh_token={refresh_cookie}"}
+    )
+    assert resp.status_code == 204
+
+    # The stored token must now be revoked
+    rows = (await db_session.scalars(select(RefreshToken))).all()
+    assert any(r.revoked_at is not None for r in rows)
+
+    # Attempting to refresh with the revoked token must fail
+    resp2 = await client.post(
+        "/api/auth/refresh", headers={"Cookie": f"refresh_token={refresh_cookie}"}
+    )
+    assert resp2.status_code == 401
 
 
 # --- whitelist tests ---
