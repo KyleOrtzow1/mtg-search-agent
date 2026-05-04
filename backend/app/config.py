@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_access_token_expire_minutes: int = 30
     jwt_refresh_token_expire_days: int = 7
+    auth_cookie_secure: bool = True
 
     @field_validator("jwt_secret")
     @classmethod

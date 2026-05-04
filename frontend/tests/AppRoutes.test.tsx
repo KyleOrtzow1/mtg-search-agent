@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { createSearchWebSocket } from '../src/api/websocket';
-import type { ClientMessage, FilterState, ServerMessage, UsageSummary } from '../src/types/generated';
+import type {
+	ClientMessage,
+	FilterState,
+	ServerMessage,
+	UsageSummary,
+} from '../src/types/generated';
 
 vi.mock('../src/api/websocket', () => ({
 	createSearchWebSocket: vi.fn(),
@@ -34,8 +39,11 @@ const DEFAULT_USAGE: UsageSummary = {
 type FetchResponse = Response | Promise<Response>;
 
 interface FetchMockConfig {
+	authenticated?: boolean;
+	authRefreshResponse?: FetchResponse;
 	authMeResponse?: FetchResponse;
 	historyResponse?: FetchResponse;
+	logoutResponse?: FetchResponse;
 	preferencesResponse?: FetchResponse;
 	usageResponse?: FetchResponse;
 }
@@ -63,8 +71,11 @@ function deferredResponse() {
 }
 
 function buildFetchMock({
+	authenticated = false,
+	authRefreshResponse,
 	authMeResponse,
 	historyResponse,
+	logoutResponse,
 	preferencesResponse,
 	usageResponse,
 }: FetchMockConfig = {}) {
@@ -72,8 +83,19 @@ function buildFetchMock({
 		const url = new URL(input.toString());
 		const method = init?.method ?? 'GET';
 
+		if (url.pathname.endsWith('/api/auth/refresh')) {
+			return (
+				authRefreshResponse ??
+				(authenticated
+					? jsonResponse({ access_token: 'token-123' })
+					: new Response('Unauthorized', { status: 401 }))
+			);
+		}
 		if (url.pathname.endsWith('/api/auth/me')) {
 			return authMeResponse ?? jsonResponse(DEFAULT_USER);
+		}
+		if (url.pathname.endsWith('/api/auth/logout') && method === 'POST') {
+			return logoutResponse ?? new Response(null, { status: 204 });
 		}
 		if (url.pathname.endsWith('/api/preferences') && method === 'GET') {
 			return preferencesResponse ?? jsonResponse(DEFAULT_FILTERS);
@@ -92,9 +114,10 @@ function buildFetchMock({
 	});
 }
 
-function renderAt(path: string, { authenticated = false, fetchMock = buildFetchMock() }: RenderRouteOptions = {}) {
-	if (authenticated) localStorage.setItem('auth_token', 'token-123');
-	vi.stubGlobal('fetch', fetchMock);
+function renderAt(path: string, options: RenderRouteOptions = {}) {
+	const { authenticated = false, fetchMock } = options;
+	const resolvedFetchMock = fetchMock ?? buildFetchMock({ authenticated });
+	vi.stubGlobal('fetch', resolvedFetchMock);
 	window.history.replaceState({}, '', path);
 	return render(<App />);
 }
@@ -146,12 +169,15 @@ describe('App route regression coverage', () => {
 		vi.unstubAllGlobals();
 	});
 
-	it.each(['/', '/history', '/settings'])('redirects unauthenticated protected route %s to login', async (path) => {
-		renderAt(path);
+	it.each(['/', '/history', '/settings'])(
+		'redirects unauthenticated protected route %s to login',
+		async (path) => {
+			renderAt(path);
 
-		expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
-		expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
-	});
+			expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+			expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
+		}
+	);
 
 	it('keeps the Login route outside the authenticated shell and surfaces provider errors', async () => {
 		vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client');
@@ -159,7 +185,7 @@ describe('App route regression coverage', () => {
 
 		renderAt('/login');
 
-		expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+		expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
 		expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: /sign in with google/i }));
@@ -174,23 +200,23 @@ describe('App route regression coverage', () => {
 
 		renderAt('/history', {
 			authenticated: true,
-			fetchMock: buildFetchMock({ authMeResponse: authMe.promise }),
+			fetchMock: buildFetchMock({ authenticated: true, authMeResponse: authMe.promise }),
 		});
 
 		expect(screen.getByRole('heading', { name: 'Loading your workspace' })).toBeInTheDocument();
 		expect(screen.getByText('Restoring session')).toBeInTheDocument();
 	});
 
-	it('clears stale auth tokens and returns to Login when session restoration fails', async () => {
+	it('clears stale sessions and returns to Login when restoration fails', async () => {
 		renderAt('/settings', {
 			authenticated: true,
 			fetchMock: buildFetchMock({
+				authenticated: true,
 				authMeResponse: new Response('Unauthorized', { status: 401 }),
 			}),
 		});
 
 		expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
-		expect(localStorage.getItem('auth_token')).toBeNull();
 		expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
 	});
 
@@ -239,20 +265,25 @@ describe('App route regression coverage', () => {
 
 		expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
 		expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
-		expect(localStorage.getItem('auth_token')).toBe('refreshed-token-123');
 	});
 
 	it('signs out from the authenticated shell and returns to Login', async () => {
 		const user = userEvent.setup();
+		const fetchMock = buildFetchMock({ authenticated: true });
 
-		renderAt('/settings', { authenticated: true });
+		renderAt('/settings', { fetchMock });
 		expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: 'Sign out of workspace' }));
 
 		expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
-		expect(localStorage.getItem('auth_token')).toBeNull();
 		expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
+		await waitFor(() => {
+			expect(fetchMock).toHaveBeenCalledWith(
+				'http://localhost:8000/api/auth/logout',
+				expect.objectContaining({ credentials: 'include', method: 'POST' })
+			);
+		});
 	});
 
 	it('renders the Search route loading state and empty completed state', async () => {
@@ -302,7 +333,7 @@ describe('App route regression coverage', () => {
 
 		renderAt('/settings', {
 			authenticated: true,
-			fetchMock: buildFetchMock({ usageResponse: usage.promise }),
+			fetchMock: buildFetchMock({ authenticated: true, usageResponse: usage.promise }),
 		});
 
 		expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();

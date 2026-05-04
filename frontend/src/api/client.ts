@@ -1,5 +1,7 @@
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
+let accessToken: string | null = null;
+
 export class ApiError extends Error {
 	constructor(
 		public readonly status: number,
@@ -17,13 +19,16 @@ export class NetworkError extends Error {
 	}
 }
 
-function getToken(): string | null {
-	return localStorage.getItem('auth_token');
+export function setAccessToken(token: string | null): void {
+	accessToken = token;
+}
+
+export function clearAccessToken(): void {
+	accessToken = null;
 }
 
 function authHeaders(): HeadersInit {
-	const token = getToken();
-	return token ? { Authorization: `Bearer ${token}` } : {};
+	return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
 }
 
 async function parseErrorMessage(res: Response): Promise<string> {
@@ -54,7 +59,7 @@ async function attemptRefresh(): Promise<string | null> {
 			});
 			if (!res.ok) return null;
 			const data = (await res.json()) as { access_token: string };
-			localStorage.setItem('auth_token', data.access_token);
+			setAccessToken(data.access_token);
 			return data.access_token;
 		} catch {
 			return null;
@@ -117,6 +122,6 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const apiClient = {
 	get: <T>(path: string) => request<T>('GET', path),
-	post: <T>(path: string, body: unknown) => request<T>('POST', path, body),
+	post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
 	put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
 };

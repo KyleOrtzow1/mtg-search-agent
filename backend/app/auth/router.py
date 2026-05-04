@@ -27,19 +27,27 @@ from app.schemas.auth import (
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-_REFRESH_COOKIE = "refresh_token"
-_REFRESH_COOKIE_PATH = "/api/auth"
+REFRESH_COOKIE_NAME = "refresh_token"
+_REFRESH_COOKIE_PATH = "/"
+_LEGACY_REFRESH_COOKIE_PATH = "/api/auth"
 
 
 def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
-        key=_REFRESH_COOKIE,
+        key=REFRESH_COOKIE_NAME,
         value=token,
         httponly=True,
-        secure=True,
+        secure=settings.auth_cookie_secure,
         samesite="lax",
         path=_REFRESH_COOKIE_PATH,
         max_age=settings.jwt_refresh_token_expire_days * 24 * 60 * 60,
+    )
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="lax",
+        path=_LEGACY_REFRESH_COOKIE_PATH,
     )
 
 
@@ -91,7 +99,7 @@ async def refresh(
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AccessTokenResponse:
-    token = request.cookies.get(_REFRESH_COOKIE)
+    token = request.cookies.get(REFRESH_COOKIE_NAME)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
 
@@ -114,14 +122,18 @@ async def refresh(
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(response: Response) -> None:
-    response.delete_cookie(
-        key=_REFRESH_COOKIE,
-        httponly=True,
-        secure=True,
-        samesite="lax",
-        path=_REFRESH_COOKIE_PATH,
-    )
+async def logout(
+    response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    for path in (_REFRESH_COOKIE_PATH, _LEGACY_REFRESH_COOKIE_PATH):
+        response.delete_cookie(
+            key=REFRESH_COOKIE_NAME,
+            httponly=True,
+            secure=settings.auth_cookie_secure,
+            samesite="lax",
+            path=path,
+        )
 
 
 @router.get("/me", response_model=UserOut)
