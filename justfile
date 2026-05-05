@@ -1,6 +1,8 @@
 # MTG Search Agent — task runner
 # https://just.systems
 
+# Windows shell for recipes that don't invoke scripts/*.sh (lint, format, typecheck, test, migrate, gen-types).
+# Recipes that call bash scripts/dev.sh or bash scripts/compose.sh require Git Bash or WSL on Windows.
 set windows-shell := ["cmd.exe", "/c"]
 
 # Host-side DATABASE_URL for recipes that talk to the local dev Postgres
