@@ -46,12 +46,91 @@ pre-commit run gitleaks --all-files
 
 Backend: http://localhost:8000 | Frontend: http://localhost:3000
 
-## Production Runtime
+## Production Deployment
 
-The production backend image intentionally runs Uvicorn with one worker. WebSocket
-search reconnect and cancellation state is stored in process memory, so
-multi-worker or horizontally scaled deployments require distributed active-search
-coordination before increasing the worker count.
+### Pre-flight checklist
+
+- [ ] All required secrets are set (see [Environment variables](#environment-variables) below).
+- [ ] `AUTH_COOKIE_SECURE=true` — must be set for HTTPS deployments; cookies are `Secure` and `SameSite=Lax`.
+- [ ] `CORS_ALLOW_ORIGINS` lists every public origin that will hit the API (REST and WebSocket handshakes share the same allowlist).
+- [ ] `JWT_SECRET` is a random value of at least 32 characters; the backend rejects the committed sentinel value and any value shorter than 32 characters at startup.
+- [ ] `BETA_WHITELIST_EMAILS` is set to a comma-separated list of allowed email addresses, or left empty to block all logins.
+- [ ] Database migrations run automatically via `alembic upgrade head` in `entrypoint.sh` before the server starts.
+- [ ] The frontend production image (`target: prod`) is a static Nginx build; `VITE_*` variables are **build-time** values baked into `dist/` — they cannot be changed at runtime without rebuilding the image.
+
+### Single-worker constraint
+
+The production backend image runs Uvicorn with `--workers 1`. WebSocket search
+reconnect and cancellation state is stored in process memory, so increasing the
+worker count or adding horizontal replicas requires distributed active-search
+coordination first. Do not raise the worker count until that work is done.
+
+### Environment variables
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `DB_USER` | yes | — | Postgres username |
+| `DB_PASSWORD` | yes | — | Postgres password |
+| `DB_PORT` | no | `5432` | Host-side port mapping in Compose |
+| `OPENAI_API_KEY` | yes | — | OpenAI key for LLM search loop |
+| `GOOGLE_CLIENT_ID` | yes | — | Google OAuth 2.0 client ID |
+| `GOOGLE_CLIENT_SECRET` | yes | — | Google OAuth 2.0 client secret |
+| `JWT_SECRET` | yes | — | Min 32-char random string; must not be the sentinel default |
+| `AUTH_COOKIE_SECURE` | no | `true` | Set `false` only for local HTTP dev |
+| `CORS_ALLOW_ORIGINS` | no | `http://localhost:3000` | Comma-separated list of allowed origins |
+| `BETA_WHITELIST_EMAILS` | no | `""` (blocks all) | Comma-separated allowed email addresses |
+| `BACKEND_PORT` | no | `8000` | Host-side port for the backend container |
+| `FRONTEND_PORT` | no | `3000` | Host-side port for the frontend container |
+
+Backend tuning variables (all optional, defaults shown in `backend/app/config.py`):
+
+| Variable | Default | Notes |
+|---|---|---|
+| `QUERY_GENERATOR_MODEL` | `gpt-5.4` | LLM used for Scryfall query generation |
+| `EVALUATION_MODEL` | `gpt-5.4-nano` | LLM used for card relevance evaluation |
+| `MAX_SEARCH_LOOPS` | `5` | Maximum refinement iterations per search |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
+| `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
+
+### Vite / frontend runtime behavior
+
+`VITE_*` environment variables are embedded into the JavaScript bundle at `pnpm build`
+time and are not available as runtime environment variables inside the running
+container. If you need to point the frontend at a different backend URL after the
+image is built, you must rebuild the frontend image with the correct `VITE_API_URL`,
+`VITE_WS_URL`, and `VITE_GOOGLE_CLIENT_ID` values. Never put secrets in `VITE_*`
+variables — they are visible in the browser.
+
+### Database migrations
+
+Migrations run automatically on container start via `backend/entrypoint.sh`
+(`alembic upgrade head`). To run them manually outside Docker:
+
+```bash
+just migrate
+```
+
+To generate a new migration after changing a SQLAlchemy model:
+
+```bash
+just migration "describe the change"
+```
+
+### Health check
+
+The `db` service has a built-in Compose health check (`pg_isready`). The backend
+container waits for it before starting. There is no dedicated HTTP health endpoint
+on the backend beyond the process startup itself.
+
+### Rollback
+
+Alembic supports downgrade migrations. To roll back one revision:
+
+```bash
+cd backend && alembic downgrade -1
+```
+
+Restore the previous image tag and restart the service after downgrading the schema.
 
 ## Commands
 
