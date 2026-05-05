@@ -3,7 +3,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Protocol, cast
 
 from openai import AsyncOpenAI
 from pydantic import BaseModel
@@ -218,6 +218,11 @@ class GeneratedQuery(BaseModel):
     explanation: str
 
 
+class _ToolCall(Protocol):
+    id: str
+    function: Any
+
+
 def _retry_after_seconds(exc: Exception) -> float | None:
     response = getattr(exc, "response", None)
     headers = getattr(response, "headers", None)
@@ -308,7 +313,7 @@ def _build_prompt(
 
 
 async def _dispatch_tag_search(
-    tc: Any,
+    tc: _ToolCall,
     tags: list[str],
     settings: Settings,
 ) -> tuple[str, str]:
@@ -371,9 +376,9 @@ async def generate_query(
 
     async def _call_with_retries(
         call_name: str,
-        operation: Callable[[], Awaitable[Any]],
-        validate: Callable[[Any], None] | None = None,
-    ) -> Any | None:
+        operation: Callable[[], Awaitable[object]],
+        validate: Callable[[object], None] | None = None,
+    ) -> object | None:
         nonlocal call_count
         max_attempts = settings.query_generator_max_retries + 1
         for attempt in range(1, max_attempts + 1):
@@ -410,8 +415,9 @@ async def generate_query(
 
         return None
 
-    def _require_parsed_query(response: Any) -> None:
-        result = response.choices[0].message.parsed
+    def _require_parsed_query(response: object) -> None:
+        response_any: Any = cast(Any, response)
+        result = response_any.choices[0].message.parsed
         if result is None:
             raise ValueError("Query generator LLM returned an empty structured response")
 
@@ -432,6 +438,7 @@ async def generate_query(
         )
         if resp is None:
             return _fallback_result()
+        resp = cast(Any, resp)
 
         msg = resp.choices[0].message
         messages.append(msg)  # MUST append before tool results
@@ -471,6 +478,7 @@ async def generate_query(
     )
     if final is None:
         return _fallback_result()
+    final = cast(Any, final)
 
     result = final.choices[0].message.parsed
     return result, _build_stage_usage()
