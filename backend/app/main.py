@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from openai import AsyncOpenAI
 
 from app.api.history import router as history_router
 from app.api.preferences import router as preferences_router
@@ -21,10 +22,15 @@ _TAGS_FILE = Path(__file__).parent.parent / "data" / "tags.json"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    settings = get_settings()
     get_engine()
     app.state.active_searches = {}
 
-    async with httpx.AsyncClient(timeout=30.0) as http_client:
+    async with (
+        httpx.AsyncClient(timeout=30.0) as http_client,
+        AsyncOpenAI(api_key=settings.openai_api_key) as openai_client,
+    ):
+        app.state.openai = openai_client
         app.state.scryfall = ScryfallClient(http_client)
         app.state.tags = await load_tags(http_client, _TAGS_FILE)
         try:
