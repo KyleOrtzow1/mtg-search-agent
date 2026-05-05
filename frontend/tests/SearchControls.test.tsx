@@ -154,6 +154,8 @@ describe('search controls', () => {
 			onMessage(cb) {
 				onMessage = cb as (msg: { type: string; [key: string]: unknown }) => void;
 			},
+			onError: vi.fn(),
+			onClose: vi.fn(),
 		});
 
 		render(<UseSearchHarness />);
