@@ -180,6 +180,23 @@ export function useSearch() {
 		const ws = createSearchWebSocket();
 		wsRef.current = ws;
 
+		const isTerminal = (status: SearchStatus) =>
+			status === 'complete' || status === 'cancelled' || status === 'error';
+
+		ws.onError((message) => {
+			setState((prev) => {
+				if (isTerminal(prev.status)) return prev;
+				return { ...prev, status: 'error', error: message, phase: null };
+			});
+		});
+
+		ws.onClose((message) => {
+			setState((prev) => {
+				if (isTerminal(prev.status)) return prev;
+				return { ...prev, status: 'error', error: message, phase: null };
+			});
+		});
+
 		ws.onMessage((msg) => {
 			switch (msg.type) {
 				case 'search_started':
