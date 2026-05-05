@@ -88,6 +88,8 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
 		const dialog = dialogRef.current;
 		if (!dialog) return;
 
+		const opener = document.activeElement as HTMLElement | null;
+
 		if (!dialog.open) {
 			if (typeof dialog.showModal === 'function') dialog.showModal();
 			else dialog.setAttribute('open', '');
@@ -95,10 +97,42 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
 
 		closeButtonRef.current?.focus();
 
+		function getFocusable(): HTMLElement[] {
+			if (!dialog) return [];
+			return Array.from(
+				dialog.querySelectorAll<HTMLElement>(
+					'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+				)
+			);
+		}
+
+		function handleKeyDown(event: KeyboardEvent) {
+			if (event.key !== 'Tab') return;
+			const focusable = getFocusable();
+			if (focusable.length === 0) return;
+			const first = focusable.at(0);
+			const last = focusable.at(-1);
+			if (event.shiftKey) {
+				if (document.activeElement === first) {
+					event.preventDefault();
+					last?.focus();
+				}
+			} else {
+				if (document.activeElement === last) {
+					event.preventDefault();
+					first?.focus();
+				}
+			}
+		}
+
+		dialog.addEventListener('keydown', handleKeyDown);
+
 		return () => {
+			dialog.removeEventListener('keydown', handleKeyDown);
 			if (!dialog.open) return;
 			if (typeof dialog.close === 'function') dialog.close();
 			else dialog.removeAttribute('open');
+			if (opener?.isConnected) opener.focus();
 		};
 	}, []);
 
@@ -119,6 +153,7 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
 		<dialog
 			aria-describedby={descriptionId}
 			aria-labelledby={titleId}
+			aria-modal="true"
 			className="fixed inset-0 z-50 m-0 h-dvh w-screen max-h-none max-w-none overflow-y-auto border-0 bg-surface-container-lowest/80 p-3 text-left text-on-surface backdrop:bg-transparent backdrop:backdrop-blur-md focus:outline-none sm:p-6"
 			ref={dialogRef}
 			onMouseDown={handleBackdropClick}
