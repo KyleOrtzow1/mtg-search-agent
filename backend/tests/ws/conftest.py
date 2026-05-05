@@ -42,6 +42,7 @@ from app.schemas.websocket import (
 from app.scryfall.client import ScryfallClient
 from httpx_ws import aconnect_ws
 from httpx_ws.transport import ASGIWebSocketTransport
+from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # ---------------------------------------------------------------------------
@@ -168,6 +169,7 @@ async def ws_setup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
         yield db_session
 
     app.state.active_searches = {}
+    app.state.openai = MagicMock(spec=AsyncOpenAI)
     app.state.scryfall = MagicMock(spec=ScryfallClient)
     app.state.tags = []
     app.dependency_overrides[get_db] = _override_get_db
@@ -176,5 +178,6 @@ async def ws_setup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.state.active_searches = {}
+        app.state.openai = MagicMock(spec=AsyncOpenAI)
         app.state.scryfall = MagicMock(spec=ScryfallClient)
         app.state.tags = []

@@ -6,6 +6,7 @@ from fastapi.security import OAuth2PasswordBearer
 from openai import AsyncOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import HTTPConnection
 
 from app.auth.google import GoogleUserInfo, get_google_user_info
 from app.auth.jwt import InvalidTokenError, decode_access_token
@@ -18,14 +19,12 @@ _oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/google/callback", auto
 GoogleUserInfoFetcher = Callable[[str, Settings], Awaitable[GoogleUserInfo]]
 
 
-def get_openai_client(
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> AsyncOpenAI:
+def get_openai_client(connection: HTTPConnection) -> AsyncOpenAI:
     """
-    Return a shared OpenAI async client.
+    Return the lifespan-managed OpenAI async client.
     Override in tests via app.dependency_overrides[get_openai_client].
     """
-    return AsyncOpenAI(api_key=settings.openai_api_key)
+    return connection.app.state.openai
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
