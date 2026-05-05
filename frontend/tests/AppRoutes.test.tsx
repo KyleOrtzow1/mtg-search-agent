@@ -142,6 +142,8 @@ function installSearchWebSocketMock() {
 		onMessage(callback) {
 			messageHandler = callback;
 		},
+		onError: vi.fn(),
+		onClose: vi.fn(),
 	});
 
 	return {
