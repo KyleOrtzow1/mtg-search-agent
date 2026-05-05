@@ -118,6 +118,51 @@ describe('result surfaces', () => {
 		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 	});
 
+	it('focuses the close button when the modal opens', async () => {
+		const user = userEvent.setup();
+		const card = makeCard();
+
+		render(<CardGrid cards={[card]} defaultRelevantOnly={false} />);
+
+		await user.click(screen.getByRole('button', { name: 'Open details for Chronos Weaver' }));
+
+		const dialog = screen.getByRole('dialog', { name: 'Chronos Weaver' });
+		const closeButton = within(dialog).getByRole('button', { name: 'Close card details' });
+		expect(closeButton).toHaveFocus();
+	});
+
+	it('traps Tab focus within the modal', async () => {
+		const user = userEvent.setup();
+		const card = makeCard();
+
+		render(<CardGrid cards={[card]} defaultRelevantOnly={false} />);
+
+		await user.click(screen.getByRole('button', { name: 'Open details for Chronos Weaver' }));
+
+		const dialog = screen.getByRole('dialog', { name: 'Chronos Weaver' });
+		const closeButton = within(dialog).getByRole('button', { name: 'Close card details' });
+
+		closeButton.focus();
+		await user.keyboard('{Shift>}{Tab}{/Shift}');
+		expect(closeButton).toHaveFocus();
+	});
+
+	it('restores focus to the opener button after the modal closes', async () => {
+		const user = userEvent.setup();
+		const card = makeCard();
+
+		render(<CardGrid cards={[card]} defaultRelevantOnly={false} />);
+
+		const opener = screen.getByRole('button', { name: 'Open details for Chronos Weaver' });
+		await user.click(opener);
+
+		const dialog = screen.getByRole('dialog', { name: 'Chronos Weaver' });
+		await user.click(within(dialog).getByRole('button', { name: 'Close card details' }));
+
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+		expect(opener).toHaveFocus();
+	});
+
 	it('renders MDFC face controls and swaps to the selected face', async () => {
 		const user = userEvent.setup();
 		const faces: CardFace[] = [
