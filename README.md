@@ -14,6 +14,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system design and
 - [pnpm](https://pnpm.io/) — Node package manager
 - [just](https://just.systems/) — task runner
 - [pre-commit](https://pre-commit.com/) — git hook manager
+- **Bash** — required for `just dev`, `just up`, `just down`, `just logs`, `just restart`, `just ps`, `just config`, `just worktree-*`, and `just clean`, which all invoke shell scripts under `scripts/`. On Windows, use [Git Bash](https://git-scm.com/downloads) or [WSL](https://learn.microsoft.com/en-us/windows/wsl/). The `just` recipes for `lint`, `format`, `typecheck`, `test`, `migrate`, `migration`, `setup`, and `gen-types` do not require Bash and work in cmd.exe or PowerShell.
 
 ## Quick Start
 
