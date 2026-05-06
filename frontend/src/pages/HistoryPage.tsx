@@ -90,11 +90,11 @@ function SessionRailItem({ isSelected, onSelect, session }: SessionRailItemProps
 		.filter((preview): preview is { id: string; imageUrl: string } => Boolean(preview.imageUrl));
 
 	return (
-		<li>
+		<li className="min-w-0">
 			<Button
 				aria-pressed={isSelected}
 				className={[
-					'w-full justify-start rounded-xl border bg-none px-3 py-2 text-left shadow-none transition',
+					'w-full overflow-hidden justify-start rounded-xl border bg-none px-3 py-2 text-left shadow-none transition',
 					isSelected
 						? 'border-primary/35 bg-surface-container-high text-on-surface shadow-ambient'
 						: 'border-transparent bg-transparent text-on-surface-variant hover:border-outline-variant/18 hover:bg-surface-container-high hover:text-on-surface',
