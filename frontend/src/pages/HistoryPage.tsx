@@ -338,7 +338,7 @@ export default function HistoryPage() {
 						padding="lg"
 					>
 						<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgb(208_149_255_/_0.12),_transparent_36%),radial-gradient(circle_at_right,_rgb(0_244_254_/_0.08),_transparent_24%)]" />
-						<div className="relative grid gap-4">
+						<div className="relative grid min-w-0 gap-4">
 							{selected ? (
 								<>
 									<SectionHeader
