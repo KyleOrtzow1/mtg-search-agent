@@ -104,7 +104,7 @@ function SessionRailItem({ isSelected, onSelect, session }: SessionRailItemProps
 			>
 				<div className="flex w-full items-center gap-3">
 					<div className="min-w-0 flex-1">
-						<p className="line-clamp-2 text-sm font-semibold leading-snug text-on-surface sm:text-[0.95rem]">
+						<p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-on-surface sm:text-[0.95rem]">
 							{session.query_text}
 						</p>
 						<p className="mt-0.5 text-xs leading-tight text-on-surface-variant">
