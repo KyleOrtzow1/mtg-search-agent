@@ -90,11 +90,11 @@ function SessionRailItem({ isSelected, onSelect, session }: SessionRailItemProps
 		.filter((preview): preview is { id: string; imageUrl: string } => Boolean(preview.imageUrl));
 
 	return (
-		<li>
+		<li className="min-w-0">
 			<Button
 				aria-pressed={isSelected}
 				className={[
-					'w-full justify-start rounded-xl border bg-none px-3 py-2 text-left shadow-none transition',
+					'w-full overflow-hidden justify-start rounded-xl border bg-none px-3 py-2 text-left shadow-none transition',
 					isSelected
 						? 'border-primary/35 bg-surface-container-high text-on-surface shadow-ambient'
 						: 'border-transparent bg-transparent text-on-surface-variant hover:border-outline-variant/18 hover:bg-surface-container-high hover:text-on-surface',
@@ -104,7 +104,7 @@ function SessionRailItem({ isSelected, onSelect, session }: SessionRailItemProps
 			>
 				<div className="flex w-full items-center gap-3">
 					<div className="min-w-0 flex-1">
-						<p className="line-clamp-2 text-sm font-semibold leading-snug text-on-surface sm:text-[0.95rem]">
+						<p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-on-surface sm:text-[0.95rem]">
 							{session.query_text}
 						</p>
 						<p className="mt-0.5 text-xs leading-tight text-on-surface-variant">
@@ -338,7 +338,7 @@ export default function HistoryPage() {
 						padding="lg"
 					>
 						<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgb(208_149_255_/_0.12),_transparent_36%),radial-gradient(circle_at_right,_rgb(0_244_254_/_0.08),_transparent_24%)]" />
-						<div className="relative grid gap-4">
+						<div className="relative grid min-w-0 gap-4">
 							{selected ? (
 								<>
 									<SectionHeader

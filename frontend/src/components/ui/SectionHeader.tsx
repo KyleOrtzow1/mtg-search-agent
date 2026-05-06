@@ -18,13 +18,13 @@ export default function SectionHeader({
 	...props
 }: SectionHeaderProps) {
 	return (
-		<div className={cx('grid gap-2', className)} {...props}>
+		<div className={cx('grid min-w-0 gap-2', className)} {...props}>
 			{eyebrow && (
 				<p className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
 					{eyebrow}
 				</p>
 			)}
-			{createElement(titleAs, undefined, title)}
+			{createElement(titleAs, { className: 'min-w-0 break-words' }, title)}
 			{description && <p className="text-sm text-on-surface-variant">{description}</p>}
 		</div>
 	);
