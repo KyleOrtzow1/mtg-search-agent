@@ -24,7 +24,7 @@ export default function SectionHeader({
 					{eyebrow}
 				</p>
 			)}
-			{createElement(titleAs, undefined, title)}
+			{createElement(titleAs, { className: 'break-words' }, title)}
 			{description && <p className="text-sm text-on-surface-variant">{description}</p>}
 		</div>
 	);
