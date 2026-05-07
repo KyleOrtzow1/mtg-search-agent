@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -28,12 +29,12 @@ from uuid import uuid4
 import httpx
 import pytest
 import pytest_asyncio
-from app.auth.jwt import create_refresh_token
+from app.auth.jwt import create_refresh_token, hash_token_id
 from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import get_settings
 from app.dependencies import get_db
 from app.main import app
-from app.models import User
+from app.models import RefreshToken, User
 from app.schemas.websocket import (
     CancelledMessage,
     SearchCompleteMessage,
@@ -157,7 +158,15 @@ async def authenticated_user(db_session: AsyncSession) -> tuple[User, str]:
     await db_session.refresh(user)
 
     settings = get_settings()
-    token, _jti = create_refresh_token(user.id, settings)
+    token, jti = create_refresh_token(user.id, settings)
+    db_session.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token_id(jti),
+            expires_at=datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days),
+        )
+    )
+    await db_session.flush()
     return user, token
 
 
