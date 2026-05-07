@@ -95,6 +95,29 @@ Backend tuning variables (all optional, defaults shown in `backend/app/config.py
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
 | `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
 
+### Static hosting
+
+The frontend ships with two parallel hosting configurations, both committed to
+`frontend/`:
+
+- `frontend/nginx.conf` — used by the `prod` Docker stage when serving from a
+  container. Configures the SPA fallback (`try_files $uri $uri/ /index.html`)
+  and a strict Content-Security-Policy plus `X-Content-Type-Options`,
+  `Referrer-Policy`, `frame-ancestors`, `object-src`, and `base-uri`. The
+  `${API_ORIGIN}` and `${WS_ORIGIN}` placeholders are filled in at container
+  start by the official `nginx:alpine` envsubst entrypoint, sourced from the
+  `VITE_API_URL` and `VITE_WS_URL` build args.
+- `frontend/staticwebapp.config.json` — used when hosting on Azure Static Web
+  Apps. Provides the same SPA fallback (`navigationFallback.rewrite`) and the
+  same security header set via `globalHeaders`. The `__API_ORIGIN__` and
+  `__WS_ORIGIN__` tokens in the `Content-Security-Policy` must be replaced
+  with the deployment's public API and WebSocket origins before the file is
+  uploaded to Static Web Apps. (Static Web Apps does not interpret env
+  placeholders, so this is a manual or build-pipeline substitution.)
+
+Direct loads of SPA routes (`/history`, `/settings`) return `index.html` under
+both configurations.
+
 ### Vite / frontend runtime behavior
 
 `VITE_*` environment variables are embedded into the JavaScript bundle at `pnpm build`
@@ -103,6 +126,20 @@ container. If you need to point the frontend at a different backend URL after th
 image is built, you must rebuild the frontend image with the correct `VITE_API_URL`,
 `VITE_WS_URL`, and `VITE_GOOGLE_CLIENT_ID` values. Never put secrets in `VITE_*`
 variables — they are visible in the browser.
+
+When building the production image, pass each value as a `--build-arg`:
+
+```bash
+docker build --target prod \
+    --build-arg VITE_API_URL=https://api.example.com \
+    --build-arg VITE_WS_URL=wss://api.example.com \
+    --build-arg VITE_GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com \
+    -t frontend:prod ./frontend
+```
+
+A production build that is missing any required value, or whose values point
+at `localhost`/`127.0.0.1`, throws at app boot via `assertProductionEnv()` in
+`src/main.tsx`. See `frontend/.env.example` for the full list.
 
 ### Database migrations
 
