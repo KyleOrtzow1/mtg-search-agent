@@ -7,6 +7,22 @@ on:
     branches: [main, dev]
 
 jobs:
+  repository-hygiene:
+    name: Repository — Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/check_repo_hygiene.py
+
+  secret-scan:
+    name: Secrets — Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3 dir /repo --redact --verbose
+
   backend-lint:
     name: Backend — Lint
     runs-on: ubuntu-latest
@@ -48,7 +64,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --frozen
-      - run: uv run pytest --cov=app --cov-report=term-missing
+      - run: uv run pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-report=html
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage
+          path: |
+            backend/coverage.xml
+            backend/htmlcov
+          if-no-files-found: error
 
   frontend-lint:
     name: Frontend — Lint
@@ -105,7 +129,13 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run
+      - run: pnpm vitest run --coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: error
 
   generated-types-check:
     name: Generated Types — Up to date

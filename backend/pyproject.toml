@@ -37,16 +37,21 @@ line-length = 100
 src = ["app"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["ANN401"]
 
 [tool.ruff.format]
 quote-style = "double"
 
 [tool.pyright]
 pythonVersion = "3.12"
-typeCheckingMode = "basic"
+typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
+include = ["app"]
+reportUnknownVariableType = "warning"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -57,3 +62,7 @@ testpaths = ["tests"]
 [tool.coverage.run]
 source = ["app"]
 omit = ["tests/*"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true

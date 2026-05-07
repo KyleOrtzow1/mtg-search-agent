@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiClient } from '../api/client';
+import { apiClient, clearAccessToken, setAccessToken } from '../api/client';
 
 interface User {
 	id: string;
@@ -10,7 +10,6 @@ interface User {
 
 interface AuthContextValue {
 	user: User | null;
-	token: string | null;
 	isRestoringSession: boolean;
 	login: (code: string) => Promise<void>;
 	logout: () => void;
@@ -23,6 +22,10 @@ interface GoogleCallbackResponse {
 	user: User;
 }
 
+interface AccessTokenResponse {
+	access_token: string;
+}
+
 interface MeResponse {
 	id: string;
 	email: string;
@@ -32,45 +35,34 @@ interface MeResponse {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
 	const [user, setUser] = useState<User | null>(null);
-	const [token, setToken] = useState<string | null>(() => localStorage.getItem('auth_token'));
-	const [isRestoringSession, setIsRestoringSession] = useState(() =>
-		Boolean(localStorage.getItem('auth_token'))
-	);
+	const [isRestoringSession, setIsRestoringSession] = useState(true);
 
 	useEffect(() => {
-		if (!token) {
-			setIsRestoringSession(false);
-			return;
-		}
-
-		if (user) {
-			setIsRestoringSession(false);
-			return;
-		}
-
 		let isCancelled = false;
-		setIsRestoringSession(true);
-		apiClient
-			.get<MeResponse>('/api/auth/me')
-			.then((me) => {
+
+		async function restoreSession() {
+			try {
+				const refreshed = await apiClient.post<AccessTokenResponse>('/api/auth/refresh');
+				if (isCancelled) return;
+				setAccessToken(refreshed.access_token);
+				const me = await apiClient.get<MeResponse>('/api/auth/me');
 				if (isCancelled) return;
 				setUser(me);
-			})
-			.catch(() => {
+			} catch {
 				if (isCancelled) return;
-				localStorage.removeItem('auth_token');
-				setToken(null);
+				clearAccessToken();
 				setUser(null);
-			})
-			.finally(() => {
-				if (isCancelled) return;
-				setIsRestoringSession(false);
-			});
+			} finally {
+				if (!isCancelled) setIsRestoringSession(false);
+			}
+		}
+
+		void restoreSession();
 
 		return () => {
 			isCancelled = true;
 		};
-	}, [token, user]);
+	}, []);
 
 	const login = useCallback(async (code: string) => {
 		setIsRestoringSession(true);
@@ -78,8 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 			const res = await apiClient.post<GoogleCallbackResponse>('/api/auth/google/callback', {
 				code,
 			});
-			localStorage.setItem('auth_token', res.access_token);
-			setToken(res.access_token);
+			setAccessToken(res.access_token);
 			setUser(res.user);
 		} finally {
 			setIsRestoringSession(false);
@@ -87,14 +78,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	const logout = useCallback(() => {
-		localStorage.removeItem('auth_token');
-		setToken(null);
+		clearAccessToken();
 		setUser(null);
 		setIsRestoringSession(false);
+		void apiClient.post<void>('/api/auth/logout').catch(() => {});
 	}, []);
 
 	return (
-		<AuthContext.Provider value={{ user, token, isRestoringSession, login, logout }}>
+		<AuthContext.Provider value={{ user, isRestoringSession, login, logout }}>
 			{children}
 		</AuthContext.Provider>
 	);

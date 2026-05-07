@@ -139,22 +139,26 @@ All tunables live in `backend/app/config.py`, loaded from environment variables 
 
 ```python
 # LLM Models
-QUERY_GENERATOR_MODEL = "gpt-5.4-mini"       # Query generation + stop/continue
+QUERY_GENERATOR_MODEL = "gpt-5.4"            # Query generation + stop/continue
 EVALUATION_MODEL = "gpt-5.4-nano"             # Card evaluation (high volume)
 
 # Search Loop
 MAX_SEARCH_LOOPS = 5                          # Hard cap on refinement iterations
 
 # Evaluation
-EVALUATION_BATCH_SIZE = 10                    # Cards per parallel batch
-MAX_RESULTS_PER_SEARCH = 500                  # Max cards fetched from Scryfall
+EVALUATION_BATCH_SIZE = 10                    # Cards per LLM batch
+EVALUATION_MAX_CONCURRENCY = 100              # Concurrent evaluation LLM calls
+MAX_EVALUATED_CARDS_PER_LOOP = 2000           # Max new cards evaluated per loop
+EVALUATION_MAX_RETRIES = 1                    # Retry attempts per evaluation batch
+EVALUATION_RETRY_BACKOFF_SECONDS = 1.0        # Base retry delay; Retry-After wins
+MAX_RESULTS_PER_SEARCH = 10000                # Max cards fetched from Scryfall
 
 # Scryfall
 SCRYFALL_RATE_LIMIT_MS = 100                  # Minimum ms between Scryfall requests
-SCRYFALL_MAX_PAGES = 2                        # Max pagination pages per query
+SCRYFALL_MAX_PAGES = 10                       # Max pagination pages per query
 
 # Results
-TOP_CARDS_TO_DISPLAY = 15                     # Cards shown in final results
+TOP_CARDS_TO_DISPLAY = 10                     # Cards shown in final results
 
 # Tag Search
 TAG_FUZZY_THRESHOLD = 60                      # Minimum fuzzy match score (0-100)
@@ -405,6 +409,14 @@ Generate only the additional Scryfall search terms.
 - **Max CMC**: Number input or dropdown
 - **Card Type**: Multi-select (Creature, Instant, Sorcery, Enchantment, Artifact, Planeswalker, Land)
 
+### Input Bounds
+
+Search requests are validated before query generation, Scryfall requests, or LLM evaluation:
+
+- Query text is trimmed, must be non-empty, and is capped by `SEARCH_QUERY_MAX_LENGTH` (`500` by default).
+- `max_cmc` must be non-negative.
+- Color and card type lists cannot exceed the supported enum sizes; duplicate values are normalized.
+
 ---
 
 ## Authentication
@@ -416,15 +428,20 @@ Generate only the additional Scryfall search terms.
 3. Frontend sends auth code to `POST /api/auth/google/callback`
 4. Backend exchanges code with Google for user info (ID, email, name, avatar)
 5. Backend creates or finds user in `users` table
-6. Backend issues JWT (access token + refresh token)
-7. All subsequent API/WebSocket requests include JWT
-8. Entire application is behind auth — no unauthenticated access in v1
+6. Backend issues a short-lived access token and an HTTP-only refresh cookie
+7. Frontend keeps the access token in memory for REST bearer-token requests
+8. WebSocket search authenticates with the HTTP-only refresh cookie, not a URL token
+9. Entire application is behind auth — no unauthenticated access in v1
 
 ### JWT Session Management
 
-- Access token: short-lived (30 minutes)
-- Refresh token: longer-lived (7 days), stored as httpOnly cookie
+- Access token: short-lived (30 minutes), stored only in frontend memory
+- Refresh token: longer-lived (7 days), stored as an HTTP-only cookie
 - Refresh endpoint: `POST /api/auth/refresh`
+- Each refresh token carries a `jti` (JWT ID) claim; its SHA-256 hash is stored in the `refresh_tokens` table.
+- On refresh, the presented token is verified against the stored hash, the old row is revoked, and a replacement token is issued and persisted (rotation).
+- On logout, the presented refresh token is revoked server-side before the cookie is cleared.
+- Tokens without a stored `jti` backing row (e.g. pre-migration cookies) are rejected and require re-login.
 
 ---
 
@@ -454,6 +471,17 @@ Generate only the additional Scryfall search terms.
 | created_at | TIMESTAMP | |
 | updated_at | TIMESTAMP | |
 
+### refresh_tokens
+
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| user_id | UUID | FK -> users.id (CASCADE DELETE) |
+| token_hash | VARCHAR(64) | SHA-256 hex digest of the `jti` claim; unique index |
+| expires_at | TIMESTAMP | Mirrors JWT `exp`; used to prune stale rows |
+| created_at | TIMESTAMP | |
+| revoked_at | TIMESTAMP | NULL = active; set on logout or rotation |
+
 ### search_sessions
 
 | Column | Type | Notes |
@@ -476,7 +504,7 @@ Generate only the additional Scryfall search terms.
 ### Connection
 
 ```
-ws://host/ws/search?token=<jwt>
+ws://host/ws/search
 ```
 
 ### Client -> Server Messages
@@ -561,7 +589,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
 
   backend:
     build: ./backend
@@ -598,6 +626,12 @@ Local secrets live outside the repo. Docker Compose is always invoked through
 `$WORKTREE_SECRET_ROOT/mtg-search-agent/.env`. If `WORKTREE_SECRET_ROOT` is not
 set, it defaults to `$HOME/.config/worktree-secrets`.
 
+Gitleaks runs in CI and as a pre-commit hook to catch committed secrets. Scanner
+findings must be treated as leaked credentials: rotate the value at the provider
+or secret source, then remove the unsafe text from the repository surface. Do not
+commit real `.env` files, tokens, database URLs with passwords, or screenshots
+containing credentials.
+
 ```
 # Database
 DB_USER=mtg_search
@@ -615,6 +649,7 @@ BETA_WHITELIST_EMAILS=<comma_separated_emails>
 
 # JWT
 JWT_SECRET=<random_256bit_secret>
+AUTH_COOKIE_SECURE=true
 ```
 
 ---
@@ -627,7 +662,7 @@ JWT_SECRET=<random_256bit_secret>
 |---|---|---|
 | POST | `/api/auth/google/callback` | Exchange Google auth code for JWT |
 | POST | `/api/auth/refresh` | Refresh access token |
-| POST | `/api/auth/logout` | Invalidate refresh token |
+| POST | `/api/auth/logout` | Delete refresh cookie |
 | GET | `/api/auth/me` | Get current user info |
 
 ### Search

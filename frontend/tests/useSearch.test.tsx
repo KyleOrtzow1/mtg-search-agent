@@ -6,10 +6,18 @@ import type { Card, CardResult, FilterState, ServerMessage } from '../src/types/
 
 const websocketMock = vi.hoisted(() => {
 	let onMessage: ((msg: ServerMessage) => void) | null = null;
+	let onError: ((message: string) => void) | null = null;
+	let onClose: ((message: string) => void) | null = null;
 	const socket = {
 		send: vi.fn(),
 		onMessage: vi.fn((callback: (msg: ServerMessage) => void) => {
 			onMessage = callback;
+		}),
+		onError: vi.fn((callback: (message: string) => void) => {
+			onError = callback;
+		}),
+		onClose: vi.fn((callback: (message: string) => void) => {
+			onClose = callback;
 		}),
 		close: vi.fn(),
 	};
@@ -18,10 +26,20 @@ const websocketMock = vi.hoisted(() => {
 		emit(message: ServerMessage) {
 			onMessage?.(message);
 		},
+		emitError(message: string) {
+			onError?.(message);
+		},
+		emitClose(message: string) {
+			onClose?.(message);
+		},
 		reset() {
 			onMessage = null;
+			onError = null;
+			onClose = null;
 			socket.send.mockReset();
 			socket.onMessage.mockClear();
+			socket.onError.mockClear();
+			socket.onClose.mockClear();
 			socket.close.mockReset();
 		},
 		socket,
@@ -76,7 +94,7 @@ describe('useSearch', () => {
 	});
 
 	it('streams raw cards, merges evaluation batches, and keeps the live card pool after completion', () => {
-		const { result } = renderHook(() => useSearch('token-123'));
+		const { result } = renderHook(() => useSearch());
 
 		act(() => {
 			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
@@ -127,7 +145,7 @@ describe('useSearch', () => {
 	});
 
 	it('accumulates stats across loops instead of replacing them with the latest loop payload', () => {
-		const { result } = renderHook(() => useSearch('token-123'));
+		const { result } = renderHook(() => useSearch());
 
 		act(() => {
 			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
@@ -144,7 +162,13 @@ describe('useSearch', () => {
 				cached: 0,
 				cards: [
 					makeCard({ id: 'loop1-a', name: 'First Loop Mage', cmc: 2 }),
-					makeCard({ id: 'loop1-b', name: 'First Loop Ritual', cmc: 4, colors: ['B'], color_identity: ['B'] }),
+					makeCard({
+						id: 'loop1-b',
+						name: 'First Loop Ritual',
+						cmc: 4,
+						colors: ['B'],
+						color_identity: ['B'],
+					}),
 				],
 			});
 			websocketMock.emit({
@@ -201,7 +225,15 @@ describe('useSearch', () => {
 				total_returned: 3,
 				new_cards: 1,
 				cached: 2,
-				cards: [makeCard({ id: 'loop2-a', name: 'Second Loop Drake', cmc: 3, colors: ['U'], color_identity: ['U'] })],
+				cards: [
+					makeCard({
+						id: 'loop2-a',
+						name: 'Second Loop Drake',
+						cmc: 3,
+						colors: ['U'],
+						color_identity: ['U'],
+					}),
+				],
 			});
 			websocketMock.emit({
 				type: 'evaluation_batch',
@@ -246,5 +278,82 @@ describe('useSearch', () => {
 			color_distribution: { W: 0, U: 2, B: 0, R: 0, G: 0, C: 0 },
 			type_breakdown: { Creature: 2 },
 		});
+	});
+
+	it('sets error state when the socket fires an onError callback', () => {
+		const { result } = renderHook(() => useSearch());
+
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			vi.runAllTimers();
+		});
+
+		act(() => {
+			websocketMock.emitError('A WebSocket connection error occurred. Please try again.');
+		});
+
+		expect(result.current.status).toBe('error');
+		expect(result.current.error).toBe('A WebSocket connection error occurred. Please try again.');
+	});
+
+	it('sets error state when the socket fires an onClose callback', () => {
+		const { result } = renderHook(() => useSearch());
+
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			vi.runAllTimers();
+		});
+
+		act(() => {
+			websocketMock.emitClose('Authentication failed. Please sign in and try again.');
+		});
+
+		expect(result.current.status).toBe('error');
+		expect(result.current.error).toBe('Authentication failed. Please sign in and try again.');
+	});
+
+	it('suppresses onError after a successful search_complete', () => {
+		const { result } = renderHook(() => useSearch());
+
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			vi.runAllTimers();
+		});
+
+		act(() => {
+			websocketMock.emit({ type: 'search_started', max_loops: 5 });
+			websocketMock.emit({ type: 'search_complete', top_cards: [], total_loops: 1 });
+		});
+
+		expect(result.current.status).toBe('complete');
+
+		act(() => {
+			websocketMock.emitError('Connection closed unexpectedly.');
+		});
+
+		expect(result.current.status).toBe('complete');
+		expect(result.current.error).toBeNull();
+	});
+
+	it('suppresses onClose after a cancelled search', () => {
+		const { result } = renderHook(() => useSearch());
+
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			vi.runAllTimers();
+		});
+
+		act(() => {
+			websocketMock.emit({ type: 'cancelled' });
+		});
+
+		expect(result.current.status).toBe('cancelled');
+
+		act(() => {
+			websocketMock.emitClose('Connection lost unexpectedly. Please try again.');
+		});
+
+		expect(result.current.status).toBe('cancelled');
+		expect(result.current.error).toBeNull();
 	});
 });

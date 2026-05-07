@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_access_token_expire_minutes: int = 30
     jwt_refresh_token_expire_days: int = 7
+    auth_cookie_secure: bool = True
 
     @field_validator("jwt_secret")
     @classmethod
@@ -49,8 +50,49 @@ class Settings(BaseSettings):
 
     # Search Loop
     max_search_loops: int = 5
+    query_generator_max_tool_rounds: int = Field(default=3, ge=1)
+    query_generator_max_retries: int = Field(default=1, ge=0)
+    query_generator_retry_backoff_seconds: float = Field(default=1.0, ge=0)
+    query_generator_timeout_seconds: float = Field(default=30.0, gt=0)
     evaluation_batch_size: int = 10
+    evaluation_max_concurrency: int = 100
+    max_evaluated_cards_per_loop: int = 2000
+    evaluation_max_retries: int = 1
+    evaluation_retry_backoff_seconds: float = 1.0
     max_results_per_search: int = 10000
+    search_query_max_length: int = Field(default=500, ge=1)
+
+    @field_validator(
+        "max_search_loops",
+        "evaluation_batch_size",
+        "evaluation_max_concurrency",
+        "max_evaluated_cards_per_loop",
+        "max_results_per_search",
+        "evaluation_max_retries",
+    )
+    @classmethod
+    def _reject_negative_limits(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError("limit settings must be non-negative")
+        return v
+
+    @field_validator(
+        "evaluation_batch_size",
+        "evaluation_max_concurrency",
+        "max_evaluated_cards_per_loop",
+    )
+    @classmethod
+    def _reject_zero_evaluation_limits(cls, v: int) -> int:
+        if v == 0:
+            raise ValueError("evaluation limit settings must be greater than zero")
+        return v
+
+    @field_validator("evaluation_retry_backoff_seconds")
+    @classmethod
+    def _reject_negative_backoff(cls, v: float) -> float:
+        if v < 0:
+            raise ValueError("EVALUATION_RETRY_BACKOFF_SECONDS must be non-negative")
+        return v
 
     # Scryfall
     scryfall_rate_limit_ms: int = 100

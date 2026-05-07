@@ -249,9 +249,15 @@ export interface CancelMessage {
  * via the `definition` "FilterState".
  */
 export interface FilterState {
+  /**
+   * @maxItems 6
+   */
   colors?: Color[];
   format?: Format | null;
   maxCmc?: number | null;
+  /**
+   * @maxItems 7
+   */
   cardTypes?: CardType[];
   colorFilterMode?: "identity" | "color";
 }

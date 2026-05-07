@@ -12,7 +12,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from app.auth.jwt import create_access_token
+from app.auth.jwt import create_access_token, create_refresh_token
+from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import get_settings
 from app.main import app
 from httpx_ws import aconnect_ws
@@ -33,13 +34,17 @@ _CANCEL = json.dumps({"type": "cancel"})
 _WS_PATH = "/ws/search"
 
 
-def _url(token: str) -> str:
-    return f"{_WS_PATH}?token={token}"
+def _cookie_headers(token: str) -> dict[str, str]:
+    return {"Cookie": f"{REFRESH_COOKIE_NAME}={token}"}
 
 
 # ---------------------------------------------------------------------------
 # Auth tests
 # ---------------------------------------------------------------------------
+
+
+_TRUSTED_ORIGIN = "http://localhost:3000"
+_ORIGIN_HEADERS = {"Origin": _TRUSTED_ORIGIN}
 
 
 async def test_missing_token_closes_4401(ws_setup: None) -> None:
@@ -48,7 +53,7 @@ async def test_missing_token_closes_4401(ws_setup: None) -> None:
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client:
-            async with aconnect_ws(_WS_PATH, client) as ws:
+            async with aconnect_ws(_WS_PATH, client, headers=_ORIGIN_HEADERS) as ws:
                 await ws.receive_text()
 
 
@@ -58,21 +63,73 @@ async def test_invalid_token_closes_4401(ws_setup: None) -> None:
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client:
-            async with aconnect_ws(_WS_PATH + "?token=garbage.token.value", client) as ws:
+            async with aconnect_ws(
+                _WS_PATH,
+                client,
+                headers={**_ORIGIN_HEADERS, **_cookie_headers("garbage.token.value")},
+            ) as ws:
                 await ws.receive_text()
 
 
-async def test_unknown_user_closes_4401(ws_setup: None) -> None:
-    """Valid JWT but for a user_id that doesn't exist in the DB."""
+async def test_query_token_without_cookie_closes_4401(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+) -> None:
+    user, _refresh_token = authenticated_user
     settings = get_settings()
-    token = create_access_token(uuid4(), settings)
+    access_token = create_access_token(user.id, settings)
 
     with pytest.raises(Exception):  # noqa: B017
         async with httpx.AsyncClient(
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
         ) as client:
-            async with aconnect_ws(_url(token), client) as ws:
+            async with aconnect_ws(
+                f"{_WS_PATH}?token={access_token}", client, headers=_ORIGIN_HEADERS
+            ) as ws:
+                await ws.receive_text()
+
+
+async def test_unknown_user_closes_4401(ws_setup: None) -> None:
+    """Valid JWT but for a user_id that doesn't exist in the DB."""
+    settings = get_settings()
+    token, _jti = create_refresh_token(uuid4(), settings)
+
+    with pytest.raises(Exception):  # noqa: B017
+        async with httpx.AsyncClient(
+            transport=ASGIWebSocketTransport(app=app),
+            base_url="http://test",
+        ) as client:
+            async with aconnect_ws(
+                _WS_PATH, client, headers={**_ORIGIN_HEADERS, **_cookie_headers(token)}
+            ) as ws:
+                await ws.receive_text()
+
+
+# ---------------------------------------------------------------------------
+# Origin validation tests
+# ---------------------------------------------------------------------------
+
+
+async def test_missing_origin_closes(ws_setup: None) -> None:
+    with pytest.raises(Exception):  # noqa: B017
+        async with httpx.AsyncClient(
+            transport=ASGIWebSocketTransport(app=app),
+            base_url="http://test",
+        ) as client:
+            async with aconnect_ws(_WS_PATH, client) as ws:
+                await ws.receive_text()
+
+
+async def test_untrusted_origin_closes(ws_setup: None) -> None:
+    with pytest.raises(Exception):  # noqa: B017
+        async with httpx.AsyncClient(
+            transport=ASGIWebSocketTransport(app=app),
+            base_url="http://test",
+        ) as client:
+            async with aconnect_ws(
+                _WS_PATH, client, headers={"Origin": "http://evil.example.com"}
+            ) as ws:
                 await ws.receive_text()
 
 
@@ -86,7 +143,7 @@ async def test_happy_path_start_then_complete(
     authenticated_user: tuple[Any, str],
     fake_orchestrator: Any,
 ) -> None:
-    user, token = authenticated_user
+    _user, token = authenticated_user
 
     # Let the orchestrator finish immediately
     fake_orchestrator.finish_event.set()
@@ -99,6 +156,64 @@ async def test_happy_path_start_then_complete(
 
         search_complete = json.loads(await ws.receive_text())
         assert search_complete["type"] == "search_complete"
+
+
+async def test_query_over_configured_max_length_rejected_before_search(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+) -> None:
+    _user, token = authenticated_user
+    settings = get_settings()
+    app.dependency_overrides[get_settings] = lambda: settings.model_copy(
+        update={"search_query_max_length": 10}
+    )
+    try:
+        async with ws_connect(token) as ws:
+            await ws.send_text(
+                json.dumps(
+                    {
+                        "type": "start_search",
+                        "query": "x" * 11,
+                        "filters": {},
+                    }
+                )
+            )
+
+            error = json.loads(await ws.receive_text())
+            assert error["type"] == "error"
+            assert error["recoverable"] is False
+            assert "10 characters or fewer" in error["message"]
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+    assert fake_orchestrator.run_calls == 0
+
+
+async def test_invalid_filter_payload_rejected_before_search(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+) -> None:
+    _user, token = authenticated_user
+
+    async with ws_connect(token) as ws:
+        await ws.send_text(
+            json.dumps(
+                {
+                    "type": "start_search",
+                    "query": "draw cards",
+                    "filters": {"maxCmc": -1},
+                }
+            )
+        )
+
+        error = json.loads(await ws.receive_text())
+        assert error["type"] == "error"
+        assert error["recoverable"] is False
+        assert "expected start_search" in error["message"]
+
+    assert fake_orchestrator.run_calls == 0
 
 
 # ---------------------------------------------------------------------------

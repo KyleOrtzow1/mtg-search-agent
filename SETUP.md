@@ -65,7 +65,7 @@ Stand up the polyglot monorepo skeleton so that future work can focus purely on 
 
 | Concern | Choice |
 |---|---|
-| Task runner | `justfile` |
+| Task runner | `justfile` (Compose/dev recipes invoke `scripts/*.sh` and require Bash; see README Requirements) |
 | License | None |
 | Pre-commit framework | `pre-commit` (Python framework) |
 | Env file pattern | External `$WORKTREE_SECRET_ROOT/<repo>/.env` + checked-in `.env.example` |

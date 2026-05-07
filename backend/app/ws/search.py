@@ -12,7 +12,8 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import InvalidTokenError, decode_access_token
+from app.auth.jwt import InvalidTokenError, decode_refresh_token
+from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import Settings, get_settings
 from app.dependencies import get_db, get_openai_client
 from app.models import User
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ws", tags=["ws"])
 
 _CLOSE_UNAUTHORIZED = 4401
+_CLOSE_FORBIDDEN = 4403
 
 _client_message_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
@@ -49,21 +51,29 @@ class ActiveSearchEntry:
 # ---------------------------------------------------------------------------
 
 
+async def _validate_origin(websocket: WebSocket, settings: Settings) -> bool:
+    origin = websocket.headers.get("origin")
+    if origin not in settings.cors_allow_origins:
+        await websocket.close(code=_CLOSE_FORBIDDEN)
+        return False
+    return True
+
+
 async def _authenticate(
     websocket: WebSocket,
     db: AsyncSession,
     settings: Settings,
 ) -> User | None:
-    token = websocket.query_params.get("token")
+    token = websocket.cookies.get(REFRESH_COOKIE_NAME)
     if not token:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
     try:
-        user_id = decode_access_token(token, settings)
+        claims = decode_refresh_token(token, settings)
     except InvalidTokenError:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
-    user = await db.scalar(select(User).where(User.id == user_id))
+    user = await db.scalar(select(User).where(User.id == claims.user_id))
     if user is None:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
@@ -75,6 +85,15 @@ def _parse_client_message(raw: str) -> ClientMessage | None:
         return _client_message_adapter.validate_json(raw)
     except (ValidationError, ValueError):
         return None
+
+
+def _query_length_error(query: str, max_length: int) -> ErrorMessage | None:
+    if len(query) <= max_length:
+        return None
+    return ErrorMessage(
+        message=f"search query must be {max_length} characters or fewer",
+        recoverable=False,
+    )
 
 
 async def _listen_for_messages(
@@ -122,6 +141,8 @@ async def search_ws(
     settings: Annotated[Settings, Depends(get_settings)],
     openai_client: Annotated[AsyncOpenAI, Depends(get_openai_client)],
 ) -> None:
+    if not await _validate_origin(websocket, settings):
+        return
     await websocket.accept()
 
     try:
@@ -169,6 +190,12 @@ async def search_ws(
         msg_type = getattr(msg, "type", None)
         logger.warning("WS unexpected first message type=%s for user=%s", msg_type, user.id)
         await emit(ErrorMessage(message="expected start_search", recoverable=False))
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.close()
+        return
+
+    if query_error := _query_length_error(msg.query, settings.search_query_max_length):
+        await emit(query_error)
         with suppress(WebSocketDisconnect, RuntimeError):
             await websocket.close()
         return

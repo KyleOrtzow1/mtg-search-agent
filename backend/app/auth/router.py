@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -9,6 +10,7 @@ from app.auth.jwt import (
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
+    hash_token_id,
 )
 from app.config import Settings, get_settings
 from app.dependencies import (
@@ -17,7 +19,7 @@ from app.dependencies import (
     get_db,
     get_google_user_info_dep,
 )
-from app.models import User
+from app.models import RefreshToken, User
 from app.schemas.auth import (
     AccessTokenResponse,
     GoogleCallbackRequest,
@@ -27,19 +29,27 @@ from app.schemas.auth import (
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-_REFRESH_COOKIE = "refresh_token"
-_REFRESH_COOKIE_PATH = "/api/auth"
+REFRESH_COOKIE_NAME = "refresh_token"
+_REFRESH_COOKIE_PATH = "/"
+_LEGACY_REFRESH_COOKIE_PATH = "/api/auth"
 
 
 def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
-        key=_REFRESH_COOKIE,
+        key=REFRESH_COOKIE_NAME,
         value=token,
         httponly=True,
-        secure=True,
+        secure=settings.auth_cookie_secure,
         samesite="lax",
         path=_REFRESH_COOKIE_PATH,
         max_age=settings.jwt_refresh_token_expire_days * 24 * 60 * 60,
+    )
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="lax",
+        path=_LEGACY_REFRESH_COOKIE_PATH,
     )
 
 
@@ -78,9 +88,17 @@ async def google_callback(
     await db.refresh(user)
 
     access_token = create_access_token(user.id, settings)
-    refresh_token = create_refresh_token(user.id, settings)
-    _set_refresh_cookie(response, refresh_token, settings)
+    refresh_token, jti = create_refresh_token(user.id, settings)
 
+    stored = RefreshToken(
+        user_id=user.id,
+        token_hash=hash_token_id(jti),
+        expires_at=datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days),
+    )
+    db.add(stored)
+    await db.flush()
+
+    _set_refresh_cookie(response, refresh_token, settings)
     return GoogleCallbackResponse(access_token=access_token, user=UserOut.model_validate(user))
 
 
@@ -91,37 +109,72 @@ async def refresh(
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AccessTokenResponse:
-    token = request.cookies.get(_REFRESH_COOKIE)
+    token = request.cookies.get(REFRESH_COOKIE_NAME)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
 
     try:
-        user_id = decode_refresh_token(token, settings)
+        claims = decode_refresh_token(token, settings)
     except InvalidTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token"
         ) from exc
 
-    user = await db.scalar(select(User).where(User.id == user_id))
+    token_hash = hash_token_id(claims.jti)
+    stored = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+    if stored is None or stored.revoked_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token"
+        )
+
+    user = await db.scalar(select(User).where(User.id == claims.user_id))
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
 
-    new_access = create_access_token(user.id, settings)
-    new_refresh = create_refresh_token(user.id, settings)
-    _set_refresh_cookie(response, new_refresh, settings)
+    stored.revoked_at = datetime.now(UTC)
 
+    new_access = create_access_token(user.id, settings)
+    new_refresh, new_jti = create_refresh_token(user.id, settings)
+    new_stored = RefreshToken(
+        user_id=user.id,
+        token_hash=hash_token_id(new_jti),
+        expires_at=datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days),
+    )
+    db.add(new_stored)
+    await db.flush()
+
+    _set_refresh_cookie(response, new_refresh, settings)
     return AccessTokenResponse(access_token=new_access)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(response: Response) -> None:
-    response.delete_cookie(
-        key=_REFRESH_COOKIE,
-        httponly=True,
-        secure=True,
-        samesite="lax",
-        path=_REFRESH_COOKIE_PATH,
-    )
+async def logout(
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if token:
+        try:
+            claims = decode_refresh_token(token, settings)
+            token_hash = hash_token_id(claims.jti)
+            stored = await db.scalar(
+                select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+            )
+            if stored is not None and stored.revoked_at is None:
+                stored.revoked_at = datetime.now(UTC)
+                await db.flush()
+        except InvalidTokenError:
+            pass
+    for path in (_REFRESH_COOKIE_PATH, _LEGACY_REFRESH_COOKIE_PATH):
+        response.delete_cookie(
+            key=REFRESH_COOKIE_NAME,
+            httponly=True,
+            secure=settings.auth_cookie_secure,
+            samesite="lax",
+            path=path,
+        )
 
 
 @router.get("/me", response_model=UserOut)

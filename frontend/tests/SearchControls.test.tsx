@@ -33,7 +33,7 @@ function FilterHarness({ isSearching = false }: { isSearching?: boolean }) {
 }
 
 function UseSearchHarness() {
-	const search = useSearch('token-123');
+	const search = useSearch();
 
 	return (
 		<div>
@@ -121,13 +121,7 @@ describe('search controls', () => {
 		['complete', 'Complete'],
 	] as const)('renders %s state copy', (status, label) => {
 		render(
-			<SearchProgress
-				status={status}
-				currentLoop={0}
-				maxLoops={5}
-				phase={null}
-				error={null}
-			/>
+			<SearchProgress status={status} currentLoop={0} maxLoops={5} phase={null} error={null} />
 		);
 
 		expect(screen.getByText(label)).toBeInTheDocument();
@@ -160,6 +154,8 @@ describe('search controls', () => {
 			onMessage(cb) {
 				onMessage = cb as (msg: { type: string; [key: string]: unknown }) => void;
 			},
+			onError: vi.fn(),
+			onClose: vi.fn(),
 		});
 
 		render(<UseSearchHarness />);
