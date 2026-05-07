@@ -26,6 +26,14 @@ RUN pnpm build
 
 # --- prod ---
 FROM nginx:alpine AS prod
+# Origins baked into the CSP at container start via the official nginx envsubst
+# entrypoint. Pass the same values you use for the build stage's VITE_API_URL
+# and VITE_WS_URL.
+ARG VITE_API_URL
+ARG VITE_WS_URL
+ENV API_ORIGIN=${VITE_API_URL}
+ENV WS_ORIGIN=${VITE_WS_URL}
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
