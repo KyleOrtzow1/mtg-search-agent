@@ -51,9 +51,10 @@ Backend: http://localhost:8000 | Frontend: http://localhost:3000
 
 ### Pre-flight checklist
 
+- [ ] `APP_ENV=production` — enables strict startup validation; the backend refuses to start if any required secret is missing, `AUTH_COOKIE_SECURE` is false, or CORS origins include localhost.
 - [ ] All required secrets are set (see [Environment variables](#environment-variables) below).
-- [ ] `AUTH_COOKIE_SECURE=true` — must be set for HTTPS deployments; cookies are `Secure` and `SameSite=Lax`.
-- [ ] `CORS_ALLOW_ORIGINS` lists every public origin that will hit the API (REST and WebSocket handshakes share the same allowlist).
+- [ ] `AUTH_COOKIE_SECURE=true` — required for HTTPS deployments; `APP_ENV=production` rejects `false` at startup. Cookies are `Secure` and `SameSite=Lax`.
+- [ ] `CORS_ALLOW_ORIGINS` lists every public origin that will hit the API as a comma-separated string (REST and WebSocket handshakes share the same allowlist). Production rejects localhost origins.
 - [ ] `JWT_SECRET` is a random value of at least 32 characters; the backend rejects the committed sentinel value and any value shorter than 32 characters at startup.
 - [ ] `BETA_WHITELIST_EMAILS` is set to a comma-separated list of allowed email addresses, or left empty to block all logins.
 - [ ] Database migrations run automatically via `alembic upgrade head` in `entrypoint.sh` before the server starts.
@@ -70,15 +71,16 @@ coordination first. Do not raise the worker count until that work is done.
 
 | Variable | Required | Default | Notes |
 |---|---|---|---|
+| `APP_ENV` | no | `development` | Set to `production` to enable strict startup validation |
 | `DB_USER` | yes | — | Postgres username |
 | `DB_PASSWORD` | yes | — | Postgres password |
 | `DB_PORT` | no | `5432` | Host-side port mapping in Compose |
-| `OPENAI_API_KEY` | yes | — | OpenAI key for LLM search loop |
-| `GOOGLE_CLIENT_ID` | yes | — | Google OAuth 2.0 client ID |
-| `GOOGLE_CLIENT_SECRET` | yes | — | Google OAuth 2.0 client secret |
+| `OPENAI_API_KEY` | yes | — | OpenAI key for LLM search loop; required when `APP_ENV=production` |
+| `GOOGLE_CLIENT_ID` | yes | — | Google OAuth 2.0 client ID; required when `APP_ENV=production` |
+| `GOOGLE_CLIENT_SECRET` | yes | — | Google OAuth 2.0 client secret; required when `APP_ENV=production` |
 | `JWT_SECRET` | yes | — | Min 32-char random string; must not be the sentinel default |
-| `AUTH_COOKIE_SECURE` | no | `true` | Set `false` only for local HTTP dev |
-| `CORS_ALLOW_ORIGINS` | no | `http://localhost:3000` | Comma-separated list of allowed origins |
+| `AUTH_COOKIE_SECURE` | no | `true` | Must be `true` when `APP_ENV=production`; set `false` only for local HTTP dev |
+| `CORS_ALLOW_ORIGINS` | no | `http://localhost:3000` | Comma-separated list of allowed origins; production rejects localhost entries |
 | `BETA_WHITELIST_EMAILS` | no | `""` (blocks all) | Comma-separated allowed email addresses |
 | `BACKEND_PORT` | no | `8000` | Host-side port for the backend container |
 | `FRONTEND_PORT` | no | `3000` | Host-side port for the frontend container |
