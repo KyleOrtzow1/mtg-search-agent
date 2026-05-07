@@ -1,6 +1,7 @@
+import { getWsUrl } from '../config/env';
 import type { ClientMessage, ServerMessage } from '../types/generated';
 
-const WS_URL = import.meta.env.VITE_WS_URL ?? 'ws://localhost:8000';
+const WS_URL = getWsUrl();
 
 const CONNECT_TIMEOUT_MS = 10_000;
 
