@@ -104,6 +104,20 @@ image is built, you must rebuild the frontend image with the correct `VITE_API_U
 `VITE_WS_URL`, and `VITE_GOOGLE_CLIENT_ID` values. Never put secrets in `VITE_*`
 variables — they are visible in the browser.
 
+When building the production image, pass each value as a `--build-arg`:
+
+```bash
+docker build --target prod \
+    --build-arg VITE_API_URL=https://api.example.com \
+    --build-arg VITE_WS_URL=wss://api.example.com \
+    --build-arg VITE_GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com \
+    -t frontend:prod ./frontend
+```
+
+A production build that is missing any required value, or whose values point
+at `localhost`/`127.0.0.1`, throws at app boot via `assertProductionEnv()` in
+`src/main.tsx`. See `frontend/.env.example` for the full list.
+
 ### Database migrations
 
 Migrations run automatically on container start via `backend/entrypoint.sh`

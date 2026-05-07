@@ -19,6 +19,14 @@ CMD ["pnpm", "dev"]
 
 # --- build ---
 FROM base AS build
+# Public, build-time values baked into the dist bundle. Pass via --build-arg.
+# Required for production; missing values fail-fast at app boot via assertProductionEnv.
+ARG VITE_API_URL
+ARG VITE_WS_URL
+ARG VITE_GOOGLE_CLIENT_ID
+ENV VITE_API_URL=${VITE_API_URL}
+ENV VITE_WS_URL=${VITE_WS_URL}
+ENV VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
 COPY package.json pnpm-lock.yaml* .npmrc* ./
 RUN pnpm install --frozen-lockfile
 COPY . .
