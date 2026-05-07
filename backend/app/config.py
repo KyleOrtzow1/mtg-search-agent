@@ -16,9 +16,13 @@ class Settings(BaseSettings):
         return self.app_env == "production"
 
     # Database
+    # Pool sizing is tuned for a single-replica Azure Container Apps deployment
+    # backed by an Azure Database for PostgreSQL Burstable B1ms / B2s tier
+    # (~50–100 max_connections). With workers=1 this leaves headroom for
+    # Alembic, observability, and other connections.
     database_url: str = "postgresql+asyncpg://mtg_search:changeme@localhost:5432/mtg_search"
-    db_pool_size: int = 20
-    db_max_overflow: int = 10
+    db_pool_size: int = 10
+    db_max_overflow: int = 5
     db_pool_timeout: int = 30
     db_pool_recycle: int = 1800
 
@@ -72,7 +76,10 @@ class Settings(BaseSettings):
     query_generator_retry_backoff_seconds: float = Field(default=1.0, ge=0)
     query_generator_timeout_seconds: float = Field(default=30.0, gt=0)
     evaluation_batch_size: int = 10
-    evaluation_max_concurrency: int = 100
+    # Tuned for the single-vCPU Burstable Azure host. 30 keeps OpenAI tail
+    # latency manageable under one CPU; raise once we move off the burstable
+    # tier and have headroom.
+    evaluation_max_concurrency: int = 30
     max_evaluated_cards_per_loop: int = 2000
     evaluation_max_retries: int = 1
     evaluation_retry_backoff_seconds: float = 1.0
