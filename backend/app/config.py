@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
-    def _parse_cors_origins(cls, v: Any) -> list[str]:
+    def _parse_cors_origins(cls, v: object) -> list[str]:
         if isinstance(v, str):
             return [o.strip() for o in v.split(",") if o.strip()]
         if isinstance(v, list):
@@ -133,7 +133,8 @@ class Settings(BaseSettings):
                 f"CORS_ALLOW_ORIGINS contains development origins in production: {dev_origins}"
             )
         if errors:
-            raise ValueError("Production configuration errors:\n" + "\n".join(f"  - {e}" for e in errors))
+            detail = "\n".join(f"  - {e}" for e in errors)
+            raise ValueError(f"Production configuration errors:\n{detail}")
         return self
 
     # Scryfall

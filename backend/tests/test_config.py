@@ -4,9 +4,8 @@ import os
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-thirty-two-bytes!!")
 
 import pytest
-from pydantic import ValidationError
-
 from app.config import Settings
+from pydantic import ValidationError
 
 _VALID_JWT = "test-jwt-secret-thirty-two-bytes!!"
 _PROD_ORIGINS = ["https://app.example.com"]
@@ -28,11 +27,13 @@ _PROD_KWARGS = dict(
 
 class TestCorsOriginParsing:
     def test_comma_separated_string_is_split(self) -> None:
-        s = Settings(cors_allow_origins="https://a.example.com,https://b.example.com", jwt_secret=_VALID_JWT)  # type: ignore[call-arg]
+        origins = "https://a.example.com,https://b.example.com"
+        s = Settings(cors_allow_origins=origins, jwt_secret=_VALID_JWT)  # type: ignore[call-arg]
         assert s.cors_allow_origins == ["https://a.example.com", "https://b.example.com"]
 
     def test_whitespace_around_entries_is_stripped(self) -> None:
-        s = Settings(cors_allow_origins="  https://a.example.com , https://b.example.com  ", jwt_secret=_VALID_JWT)  # type: ignore[call-arg]
+        origins = "  https://a.example.com , https://b.example.com  "
+        s = Settings(cors_allow_origins=origins, jwt_secret=_VALID_JWT)  # type: ignore[call-arg]
         assert s.cors_allow_origins == ["https://a.example.com", "https://b.example.com"]
 
     def test_single_value_string_becomes_single_element_list(self) -> None:
