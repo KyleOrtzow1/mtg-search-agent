@@ -7,17 +7,20 @@ user/session persistence.
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from app.auth.jwt import create_access_token, create_refresh_token
+from app.auth.jwt import create_access_token, create_refresh_token, hash_token_id
 from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import get_settings
 from app.main import app
-from httpx_ws import aconnect_ws
+from app.models import RefreshToken, User
+from httpx_ws import WebSocketDisconnect, aconnect_ws
 from httpx_ws.transport import ASGIWebSocketTransport
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import ws_connect
 
@@ -38,6 +41,28 @@ def _cookie_headers(token: str) -> dict[str, str]:
     return {"Cookie": f"{REFRESH_COOKIE_NAME}={token}"}
 
 
+async def _stored_refresh_token(
+    db_session: AsyncSession,
+    user_id: UUID,
+    *,
+    expires_at: datetime | None = None,
+    revoked_at: datetime | None = None,
+) -> str:
+    settings = get_settings()
+    token, jti = create_refresh_token(user_id, settings)
+    db_session.add(
+        RefreshToken(
+            user_id=user_id,
+            token_hash=hash_token_id(jti),
+            expires_at=expires_at
+            or datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days),
+            revoked_at=revoked_at,
+        )
+    )
+    await db_session.flush()
+    return token
+
+
 # ---------------------------------------------------------------------------
 # Auth tests
 # ---------------------------------------------------------------------------
@@ -47,28 +72,36 @@ _TRUSTED_ORIGIN = "http://localhost:3000"
 _ORIGIN_HEADERS = {"Origin": _TRUSTED_ORIGIN}
 
 
-async def test_missing_token_closes_4401(ws_setup: None) -> None:
-    with pytest.raises(Exception):  # noqa: B017
-        async with httpx.AsyncClient(
+async def _assert_ws_closes_4401(
+    *,
+    headers: dict[str, str],
+    path: str = _WS_PATH,
+) -> None:
+    disconnect: WebSocketDisconnect | None = None
+    async with (
+        httpx.AsyncClient(
             transport=ASGIWebSocketTransport(app=app),
             base_url="http://test",
-        ) as client:
-            async with aconnect_ws(_WS_PATH, client, headers=_ORIGIN_HEADERS) as ws:
-                await ws.receive_text()
+        ) as client,
+        aconnect_ws(path, client, headers=headers) as ws,
+    ):
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            await ws.receive_text()
+        disconnect = exc_info.value
+
+    assert disconnect is not None
+    assert disconnect.code == 4401
+    assert disconnect.reason == ""
+
+
+async def test_missing_token_closes_4401(ws_setup: None) -> None:
+    await _assert_ws_closes_4401(headers=_ORIGIN_HEADERS)
 
 
 async def test_invalid_token_closes_4401(ws_setup: None) -> None:
-    with pytest.raises(Exception):  # noqa: B017
-        async with httpx.AsyncClient(
-            transport=ASGIWebSocketTransport(app=app),
-            base_url="http://test",
-        ) as client:
-            async with aconnect_ws(
-                _WS_PATH,
-                client,
-                headers={**_ORIGIN_HEADERS, **_cookie_headers("garbage.token.value")},
-            ) as ws:
-                await ws.receive_text()
+    await _assert_ws_closes_4401(
+        headers={**_ORIGIN_HEADERS, **_cookie_headers("garbage.token.value")}
+    )
 
 
 async def test_query_token_without_cookie_closes_4401(
@@ -79,15 +112,7 @@ async def test_query_token_without_cookie_closes_4401(
     settings = get_settings()
     access_token = create_access_token(user.id, settings)
 
-    with pytest.raises(Exception):  # noqa: B017
-        async with httpx.AsyncClient(
-            transport=ASGIWebSocketTransport(app=app),
-            base_url="http://test",
-        ) as client:
-            async with aconnect_ws(
-                f"{_WS_PATH}?token={access_token}", client, headers=_ORIGIN_HEADERS
-            ) as ws:
-                await ws.receive_text()
+    await _assert_ws_closes_4401(path=f"{_WS_PATH}?token={access_token}", headers=_ORIGIN_HEADERS)
 
 
 async def test_unknown_user_closes_4401(ws_setup: None) -> None:
@@ -95,15 +120,73 @@ async def test_unknown_user_closes_4401(ws_setup: None) -> None:
     settings = get_settings()
     token, _jti = create_refresh_token(uuid4(), settings)
 
-    with pytest.raises(Exception):  # noqa: B017
-        async with httpx.AsyncClient(
-            transport=ASGIWebSocketTransport(app=app),
-            base_url="http://test",
-        ) as client:
-            async with aconnect_ws(
-                _WS_PATH, client, headers={**_ORIGIN_HEADERS, **_cookie_headers(token)}
-            ) as ws:
-                await ws.receive_text()
+    await _assert_ws_closes_4401(headers={**_ORIGIN_HEADERS, **_cookie_headers(token)})
+
+
+async def test_refresh_jwt_without_active_db_row_closes_4401(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+) -> None:
+    """A valid refresh JWT is not enough; its jti must be stored and active."""
+    user, _stored_token = authenticated_user
+    settings = get_settings()
+    token, _jti = create_refresh_token(user.id, settings)
+
+    await _assert_ws_closes_4401(headers={**_ORIGIN_HEADERS, **_cookie_headers(token)})
+
+
+async def test_refresh_token_row_for_different_user_closes_4401(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    db_session: AsyncSession,
+) -> None:
+    """A stored jti is rejected when its row belongs to a different user."""
+    user, _stored_token = authenticated_user
+    other_user = User(
+        google_sub=f"sub-{uuid4()}",
+        email=f"other-{uuid4()}@example.com",
+        name="Other User",
+    )
+    db_session.add(other_user)
+    await db_session.flush()
+    await db_session.refresh(other_user)
+
+    settings = get_settings()
+    token, jti = create_refresh_token(user.id, settings)
+    db_session.add(
+        RefreshToken(
+            user_id=other_user.id,
+            token_hash=hash_token_id(jti),
+            expires_at=datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days),
+        )
+    )
+    await db_session.flush()
+
+    await _assert_ws_closes_4401(headers={**_ORIGIN_HEADERS, **_cookie_headers(token)})
+
+
+async def test_revoked_refresh_token_closes_4401(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    db_session: AsyncSession,
+) -> None:
+    user, _stored_token = authenticated_user
+    token = await _stored_refresh_token(db_session, user.id, revoked_at=datetime.now(UTC))
+
+    await _assert_ws_closes_4401(headers={**_ORIGIN_HEADERS, **_cookie_headers(token)})
+
+
+async def test_expired_refresh_token_row_closes_4401(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    db_session: AsyncSession,
+) -> None:
+    user, _stored_token = authenticated_user
+    token = await _stored_refresh_token(
+        db_session, user.id, expires_at=datetime.now(UTC) - timedelta(seconds=1)
+    )
+
+    await _assert_ws_closes_4401(headers={**_ORIGIN_HEADERS, **_cookie_headers(token)})
 
 
 # ---------------------------------------------------------------------------

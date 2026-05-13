@@ -3,6 +3,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -12,11 +13,11 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import InvalidTokenError, decode_refresh_token
+from app.auth.jwt import InvalidTokenError, decode_refresh_token, hash_token_id
 from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import Settings, get_settings
 from app.dependencies import get_db, get_openai_client
-from app.models import User
+from app.models import RefreshToken, User
 from app.schemas.card import CardResult
 from app.schemas.websocket import (
     CancelMessage,
@@ -73,6 +74,19 @@ async def _authenticate(
     except InvalidTokenError:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
+    token_hash = hash_token_id(claims.jti)
+    stored_token_id = await db.scalar(
+        select(RefreshToken.id).where(
+            RefreshToken.token_hash == token_hash,
+            RefreshToken.user_id == claims.user_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > datetime.now(UTC),
+        )
+    )
+    if stored_token_id is None:
+        await websocket.close(code=_CLOSE_UNAUTHORIZED)
+        return None
+
     user = await db.scalar(select(User).where(User.id == claims.user_id))
     if user is None:
         await websocket.close(code=_CLOSE_UNAUTHORIZED)

@@ -5,6 +5,7 @@ import Button from '../components/ui/Button';
 import Panel from '../components/ui/Panel';
 import SectionHeader from '../components/ui/SectionHeader';
 import StatePanel from '../components/ui/StatePanel';
+import { getGoogleClientId } from '../config/env';
 import { useAuth } from './AuthProvider';
 
 declare global {
@@ -54,7 +55,7 @@ export default function LoginPage() {
 
 	function handleSignIn() {
 		setAuthError(null);
-		const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+		const clientId = getGoogleClientId();
 		if (!clientId) {
 			setAuthError('Google sign-in is not configured for this environment.');
 			return;

@@ -271,3 +271,59 @@ The scaffolding pass is "done" when all of the following are true:
 - TypeScript types in `frontend/src/types/generated.ts` are auto-generated from Pydantic schemas via `scripts/gen_types.py`. Run `just gen-types` after changing any schema in `backend/app/schemas/`. `PaginatedResponse<T>` stays hand-written in `utils.ts` (Python generics can't be expressed in static JSON Schema).
 - Pyright is intentionally in basic mode. Tighten to `strict` later if the team has the appetite.
 - The `scripts/` directory under `backend/` is empty for now; `seed_admin.py` will be added when the User model exists.
+
+---
+
+## Azure Container Apps deployment notes
+
+These notes capture the runtime assumptions baked into the backend's default
+configuration for the closed-beta Azure deployment. They are the reasons
+behind the values in `backend/app/config.py`, not policy beyond the beta.
+
+**Topology**
+
+- One Azure Container Apps replica running the backend `prod` Dockerfile target.
+- One Azure Database for PostgreSQL Flexible Server, Burstable **B1ms** or
+  **B2s** tier (~50–100 `max_connections`).
+- Frontend hosted separately (Azure Static Web Apps or container-based nginx).
+
+**Single-worker constraint**
+
+Uvicorn is launched with `--workers 1` in `backend/Dockerfile`. WebSocket
+search reconnect and cancellation state lives in process memory
+(`app.state.active_searches`), so neither the worker count nor the replica
+count can be raised until distributed active-search coordination is in place.
+
+**Connection pool math**
+
+The pool defaults are `db_pool_size=10` + `db_max_overflow=5`. The invariant
+is:
+
+```
+workers × (db_pool_size + db_max_overflow) ≤ pg_max_connections
+```
+
+With `workers=1` that is 15 connections, leaving headroom on a B1ms host for
+Alembic migrations on container start, observability tooling, and any
+operator-driven `psql` sessions. If you scale to a higher Postgres tier,
+raise the defaults via the `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` env vars rather
+than editing the source defaults.
+
+**Evaluation concurrency**
+
+`evaluation_max_concurrency=30` is sized for a single vCPU. The semaphore
+limits in-flight OpenAI calls per search; raising it on a one-CPU host
+inflates tail latency rather than throughput. Override via
+`EVALUATION_MAX_CONCURRENCY` once the host has more CPU.
+
+**Migrations**
+
+`backend/entrypoint.sh` runs `alembic upgrade head` before launching Uvicorn.
+The first request to a fresh container therefore waits on migrations; this is
+intentional and matches the existing Compose setup.
+
+**Beyond the beta**
+
+Scaling out (more replicas, more workers) requires distributed coordination
+for the in-memory WebSocket state — see the parent epic at
+`https://github.com/KyleOrtzow1/mtg-search-agent/issues/131`.
