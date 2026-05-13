@@ -172,6 +172,7 @@ async def test_callback_sets_refresh_cookie(
     assert "path=/" in set_cookie.lower()
     assert "httponly" in set_cookie.lower()
     assert "secure" in set_cookie.lower()
+    assert "samesite=none" in set_cookie.lower()
 
 
 async def test_callback_can_set_insecure_refresh_cookie_for_local_dev(
@@ -193,6 +194,7 @@ async def test_callback_can_set_insecure_refresh_cookie_for_local_dev(
     assert "path=/" in set_cookie.lower()
     assert "httponly" in set_cookie.lower()
     assert "secure" not in set_cookie.lower()
+    assert "samesite=lax" in set_cookie.lower()
 
 
 async def test_login_stores_refresh_token_in_db(
