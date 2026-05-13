@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -34,13 +34,23 @@ _REFRESH_COOKIE_PATH = "/"
 _LEGACY_REFRESH_COOKIE_PATH = "/api/auth"
 
 
+def _refresh_cookie_samesite(settings: Settings) -> Literal["lax", "none"]:
+    # SameSite=None is required for the cookie to attach on cross-origin requests
+    # such as the WebSocket handshake from the SWA frontend to the API backend on
+    # different domains. None mandates Secure, so it is only used when the cookie
+    # is already marked Secure (production). Local dev keeps Lax because the
+    # frontend and backend share the same site (localhost).
+    return "none" if settings.auth_cookie_secure else "lax"
+
+
 def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
+    samesite = _refresh_cookie_samesite(settings)
     response.set_cookie(
         key=REFRESH_COOKIE_NAME,
         value=token,
         httponly=True,
         secure=settings.auth_cookie_secure,
-        samesite="lax",
+        samesite=samesite,
         path=_REFRESH_COOKIE_PATH,
         max_age=settings.jwt_refresh_token_expire_days * 24 * 60 * 60,
     )
@@ -48,7 +58,7 @@ def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> N
         key=REFRESH_COOKIE_NAME,
         httponly=True,
         secure=settings.auth_cookie_secure,
-        samesite="lax",
+        samesite=samesite,
         path=_LEGACY_REFRESH_COOKIE_PATH,
     )
 
@@ -167,12 +177,13 @@ async def logout(
                 await db.flush()
         except InvalidTokenError:
             pass
+    samesite = _refresh_cookie_samesite(settings)
     for path in (_REFRESH_COOKIE_PATH, _LEGACY_REFRESH_COOKIE_PATH):
         response.delete_cookie(
             key=REFRESH_COOKIE_NAME,
             httponly=True,
             secure=settings.auth_cookie_secure,
-            samesite="lax",
+            samesite=samesite,
             path=path,
         )
 
