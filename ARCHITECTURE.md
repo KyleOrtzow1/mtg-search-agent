@@ -104,29 +104,44 @@ mtg-search-agent/
 │       │   ├── client.ts
 │       │   └── websocket.ts
 │       │
+│       ├── assets/cards/           # Stand-in art for the landing page cards
+│       │
 │       ├── auth/                   # Google OAuth components
 │       │   ├── AuthProvider.tsx
-│       │   └── LoginPage.tsx
+│       │   └── SignInPrompt.tsx    # Sign-in pop-up, opened from any page
+│       │
+│       ├── search/
+│       │   ├── SearchProvider.tsx  # Query, filters and running search, kept across pages
+│       │   ├── constants.ts
+│       │   └── demoCards.ts        # The 12 landing page cards
 │       │
 │       ├── components/
-│       │   ├── SearchBar.tsx        # Natural language input
-│       │   ├── FilterPanel.tsx      # Color, format, CMC dropdowns
-│       │   ├── CardGrid.tsx         # Final results image grid
-│       │   ├── CardTile.tsx         # Individual card with score badge
-│       │   ├── SearchProgress.tsx   # Loop progress visualization
-│       │   └── StatsDisplay.tsx     # Evaluation statistics
+│       │   ├── AppShell.tsx         # Header, search box, page frame
+│       │   ├── ResultsWorkspace.tsx # Filters, table and chosen card side by side
+│       │   ├── FilterRail.tsx       # Colors, card types, mana cost, format
+│       │   ├── ResultsTable.tsx     # Sortable table of cards that fit
+│       │   ├── CardPreview.tsx      # The chosen card
+│       │   ├── LeftOutCards.tsx     # Cards read but judged not to fit
+│       │   ├── SearchLog.tsx        # Closed drop-down with the Scryfall queries
+│       │   ├── TextCard.tsx         # A card drawn from its text
+│       │   └── ManaText.tsx         # Text with mana symbols
 │       │
 │       ├── hooks/
 │       │   ├── useSearch.ts
 │       │   └── useFilters.ts
+│       │
+│       ├── lib/                     # Card links, filter and date helpers
 │       │
 │       ├── types/                   # Shared TypeScript types
 │       │   ├── generated.ts         # AUTO-GENERATED — run `just gen-types` to update
 │       │   └── utils.ts             # Hand-maintained: PaginatedResponse<T>, ColorFilterMode
 │       │
 │       └── pages/
-│           ├── SearchPage.tsx
-│           └── HistoryPage.tsx
+│           ├── LandingPage.tsx      # /
+│           ├── SearchPage.tsx       # /search
+│           ├── HistoryPage.tsx      # /history
+│           ├── PastSearchPage.tsx   # /history/:sessionId
+│           └── SettingsPage.tsx     # /settings
 │
 └── justfile                        # Task runner (setup, dev, test, lint, migrate…)
 ```
@@ -423,7 +438,7 @@ Search requests are validated before query generation, Scryfall requests, or LLM
 
 ### Google OAuth 2.0 Flow
 
-1. React frontend renders Google sign-in button (Google Identity Services SDK)
+1. The frontend opens a sign-in pop-up when a signed-out visitor searches or opens History or Settings, and starts Google sign-in from it (Google Identity Services SDK)
 2. User authenticates with Google, frontend receives auth code
 3. Frontend sends auth code to `POST /api/auth/google/callback`
 4. Backend exchanges code with Google for user info (ID, email, name, avatar)
@@ -431,7 +446,7 @@ Search requests are validated before query generation, Scryfall requests, or LLM
 6. Backend issues a short-lived access token and an HTTP-only refresh cookie
 7. Frontend keeps the access token in memory for REST bearer-token requests
 8. WebSocket search authenticates with the HTTP-only refresh cookie, not a URL token
-9. Entire application is behind auth — no unauthenticated access in v1
+9. The landing page is open to everyone. Searching, History and Settings need a signed-in user, and the API enforces this for every route that reads or writes user data
 
 ### JWT Session Management
 
@@ -687,17 +702,19 @@ Search initiation happens over WebSocket, not REST.
 
 ### Key Components
 
-- **SearchPage**: Main page. Search bar + filter panel + results area + progress display.
-- **SearchBar**: Text input for natural language query. Submit triggers WebSocket search.
-- **FilterPanel**: Persistent dropdowns for color identity, format, CMC, card type. State persists across searches. Loads defaults from user preferences.
-- **SearchProgress**: Displays during active search. Shows current loop, query generated, cards found, evaluation progress, decision reasoning. (Exact visualization deferred to frontend design phase.)
-- **CardGrid**: Final results. Card images from Scryfall `image_uris.normal`, with relevance badge and power score overlay. Sorted by power score descending (relevant cards only).
-- **HistoryPage**: List of past searches. Click to view results.
+- **LandingPage**: Open to everyone. Large search box beside 12 sample cards that light up when they match what is typed. Signed-in users see their recent searches.
+- **SignInPrompt**: Pop-up that asks for Google sign-in, then carries on with what the visitor was doing.
+- **SearchPage**: The running or latest search, shown in a `ResultsWorkspace`.
+- **ResultsWorkspace**: Filters on the left, a sortable table of cards that fit (score, name, cost, why it fits) in the middle, the chosen card on the right. Picked cards can be copied as a deck list. Shared by live and past searches.
+- **FilterRail**: Color, card type, mana cost and format. Edits are saved to user preferences and apply to the next search.
+- **SearchLog**: Closed drop-down listing the Scryfall queries of a live search. Past searches do not store their queries.
+- **HistoryPage / PastSearchPage**: List of finished searches, and the saved cards of one of them.
 
 ### State Management
 
 - WebSocket connection state managed via custom hook (`useSearch`)
 - Filter state managed via custom hook (`useFilters`), syncs with backend preferences
+- `SearchProvider` holds both, so a search keeps running while the user moves between pages
 - Auth state managed via context provider (`AuthProvider`)
 
 ### Type Generation
