@@ -20,6 +20,14 @@ PRICING: dict[str, ModelPricing] = {
         cached_per_million_tokens=0.02,
         output_per_million_tokens=1.25,
     ),
+    # Decision models: only input is billed. Rates read from Vercel AI Gateway's model
+    # list on 2026-12-23. Where no cached rate is listed, cached input is full price.
+    "typesafe-ai/jev": ModelPricing(0.042, 0.042, 0.0),
+    "openai/gpt-6-luna-decisions": ModelPricing(0.10, 0.01, 0.0),
+    # Direct at OpenAI. The output rate is for text calls; decisions report no output.
+    "gpt-6-luna": ModelPricing(0.10, 0.01, 0.50),
+    "google/gemini-decision-2": ModelPricing(0.10, 0.10, 0.0),
+    "perplexity/pplx-decider-v1.3": ModelPricing(0.02, 0.02, 0.0),
 }
 
 

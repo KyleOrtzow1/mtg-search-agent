@@ -353,6 +353,19 @@ class BatchEvaluationResult(BaseModel):
 - `relevant`: Does this card match what the user asked for?
 - `power_score`: How good is this card *in the context of the user's query*? Not generic power level — a card's score depends on what the user is trying to do.
 
+### Decision-model scorer (built, not used by live searches yet)
+
+`app/search/scorer.py` replaces the evaluator in the planned search loop. It asks a decision
+model typed questions and gets probabilities back, with no written text.
+
+- `score_cards` labels each card `does`, `helps` or `neither` for the search and answers a few
+  yes/no checks. Cards it can't judge are returned separately, never dropped silently.
+- `rank_finalists` compares the best cards side by side. Fit decides which cards belong, and
+  quality for the job decides their order. Card prices in money play no part.
+- `app/search/decision_client.py` calls any OpenAI-compatible `/decisions` endpoint.
+
+`backend/evals/` holds the labelled test searches and explains how to compare models.
+
 ### 3. Stop/Continue Decision
 
 ```python

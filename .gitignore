@@ -44,6 +44,9 @@ Desktop.ini
 
 # Docker — .dockerignore files are intentionally committed
 
+# Model comparison cache and results
+backend/evals/.cache/
+
 # Logs
 *.log
 logs/

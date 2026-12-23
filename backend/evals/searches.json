@@ -1,0 +1,380 @@
+[
+  {
+    "id": "destroy-an-artifact-in-red",
+    "query": "destroy an artifact in red",
+    "filters": {"colors": ["R"]},
+    "checks": ["Can it destroy a target artifact?", "Can it be used on any artifact an opponent controls?"],
+    "does": ["Vandalblast", "Smash to Smithereens", "Shatter", "Demolish", "By Force", "Abrade"],
+    "helps": ["Gamble"],
+    "neither": ["Lightning Bolt", "Faithless Looting", "Goblin Guide"],
+    "better": [["Vandalblast", "Shatter"], ["Smash to Smithereens", "Shatter"], ["Shatter", "Demolish"]]
+  },
+  {
+    "id": "cards-that-punish-opponents-for-drawing-cards",
+    "query": "cards that punish opponents for drawing cards",
+    "checks": ["Does it trigger when an opponent draws a card?", "Does that opponent lose something or take damage because of it?"],
+    "does": ["Underworld Dreams", "Sheoldred, the Apocalypse", "Orcish Bowmasters", "Fate Unraveler", "Nekusar, the Mindrazer"],
+    "helps": ["Howling Mine", "Wheel of Fortune"],
+    "neither": ["Rhystic Study", "Divination", "Phyrexian Arena"],
+    "better": [["Sheoldred, the Apocalypse", "Fate Unraveler"]]
+  },
+  {
+    "id": "free-sacrifice-outlets-for-a-black-commander-dec",
+    "query": "free sacrifice outlets for a black commander deck",
+    "filters": {"colors": ["B"], "format": "commander"},
+    "checks": ["Can it sacrifice a creature you control?", "Is using it free, with no mana cost and no tapping?", "Can it be used more than once?"],
+    "does": ["Viscera Seer", "Carrion Feeder", "Ashnod's Altar", "Phyrexian Altar", "Altar of Dementia", "Yahenni, Undying Partisan", "Spawning Pit"],
+    "helps": [],
+    "neither": ["Village Rites", "Blood Artist", "Grave Pact", "Diabolic Intent"],
+    "better": [["Viscera Seer", "Spawning Pit"]]
+  },
+  {
+    "id": "draw-a-card-whenever-a-creature-dies",
+    "query": "draw a card whenever a creature dies",
+    "filters": {"colors": ["B"]},
+    "checks": ["Does it trigger when a creature dies?", "Do you draw a card from that trigger?"],
+    "does": ["Grim Haruspex", "Midnight Reaper", "Harvester of Souls", "Dark Prophecy", "Morbid Opportunist"],
+    "helps": ["Viscera Seer"],
+    "neither": ["Blood Artist", "Phyrexian Arena", "Zulaport Cutthroat"],
+    "better": [["Midnight Reaper", "Harvester of Souls"]]
+  },
+  {
+    "id": "blink-my-own-creatures",
+    "query": "blink my own creatures",
+    "filters": {"colors": ["W", "U"]},
+    "checks": ["Can it exile a creature you control?", "Does that creature come back to the battlefield?"],
+    "does": ["Ephemerate", "Cloudshift", "Conjurer's Closet", "Thassa, Deep-Dwelling", "Soulherder", "Restoration Angel"],
+    "helps": ["Panharmonicon"],
+    "neither": ["Mulldrifter", "Swords to Plowshares", "Unsummon"],
+    "better": [["Ephemerate", "Cloudshift"]]
+  },
+  {
+    "id": "green-ramp-that-puts-extra-lands-onto-the-battle",
+    "query": "green ramp that puts extra lands onto the battlefield",
+    "filters": {"colors": ["G"], "maxCmc": 3},
+    "checks": ["Does it put a land onto the battlefield?", "Is that in addition to your normal land for the turn?"],
+    "does": ["Rampant Growth", "Farseek", "Nature's Lore", "Three Visits", "Cultivate", "Kodama's Reach", "Sakura-Tribe Elder"],
+    "helps": ["Exploration", "Burgeoning"],
+    "neither": ["Llanowar Elves", "Lay of the Land", "Giant Growth"],
+    "better": [["Nature's Lore", "Rampant Growth"]]
+  },
+  {
+    "id": "counterspells-i-can-cast-without-paying-mana",
+    "query": "counterspells I can cast without paying mana",
+    "filters": {"colors": ["U"]},
+    "checks": ["Does it counter a spell?", "Is there a way to cast it for no mana?"],
+    "does": ["Force of Will", "Force of Negation", "Fierce Guardianship", "Pact of Negation", "Daze"],
+    "helps": ["Mystical Tutor"],
+    "neither": ["Counterspell", "Mana Drain", "Gitaxian Probe"],
+    "better": []
+  },
+  {
+    "id": "give-all-my-creatures-flying",
+    "query": "give all my creatures flying",
+    "checks": ["Does it give flying?", "Does it affect every creature you control?"],
+    "does": ["Levitation", "Archetype of Imagination", "Akroma's Memorial", "Eldrazi Monument"],
+    "helps": [],
+    "neither": ["Serra Angel", "Jump", "Flight"],
+    "better": []
+  },
+  {
+    "id": "stop-opponents-from-searching-their-libraries",
+    "query": "stop opponents from searching their libraries",
+    "checks": ["Does it limit or prevent searching libraries?", "Does it affect opponents?"],
+    "does": ["Aven Mindcensor", "Ashiok, Dream Render", "Leonin Arbiter", "Stranglehold", "Opposition Agent", "Mindlock Orb", "Shadow of Doubt"],
+    "helps": [],
+    "neither": ["Leyline of the Void", "Thoughtseize", "Ghost Quarter"],
+    "better": [["Opposition Agent", "Mindlock Orb"]]
+  },
+  {
+    "id": "board-wipe-that-leaves-my-own-creatures-alive",
+    "query": "board wipe that leaves my own creatures alive",
+    "checks": ["Does it remove many creatures at once?", "Can your own creatures survive it?"],
+    "does": ["Plague Wind", "In Garruk's Wake", "Ruinous Ultimatum", "Kindred Dominance", "Crippling Fear"],
+    "helps": ["Teferi's Protection", "Heroic Intervention"],
+    "neither": ["Wrath of God", "Damnation", "Murder"],
+    "better": [["In Garruk's Wake", "Plague Wind"]]
+  },
+  {
+    "id": "return-a-creature-from-my-graveyard-to-the-battl",
+    "query": "return a creature from my graveyard to the battlefield cheaply",
+    "filters": {"colors": ["B"], "maxCmc": 2},
+    "checks": ["Does it put a creature card from your graveyard onto the battlefield?", "Is it cheap to cast?"],
+    "does": ["Reanimate", "Animate Dead", "Exhume", "Unearth"],
+    "helps": ["Entomb"],
+    "neither": ["Raise Dead", "Disentomb", "Dark Ritual"],
+    "better": []
+  },
+  {
+    "id": "double-the-tokens-i-create",
+    "query": "double the tokens I create",
+    "checks": ["Does it increase the number of tokens created?", "Does it work every time you create tokens?"],
+    "does": ["Doubling Season", "Parallel Lives", "Anointed Procession", "Mondrak, Glory Dominus", "Primal Vigor"],
+    "helps": [],
+    "neither": ["Krenko, Mob Boss", "Hardened Scales", "Raise the Alarm"],
+    "better": [["Parallel Lives", "Primal Vigor"]]
+  },
+  {
+    "id": "extra-turn-spells",
+    "query": "extra turn spells",
+    "filters": {"colors": ["U"]},
+    "checks": ["Does it give a player an extra turn?", "Can you be the player who takes it?"],
+    "does": ["Time Warp", "Temporal Manipulation", "Expropriate", "Nexus of Fate", "Temporal Trespass", "Karn's Temporal Sundering"],
+    "helps": ["Mystical Tutor"],
+    "neither": ["Time Stop", "Opt", "Counterspell"],
+    "better": []
+  },
+  {
+    "id": "cheap-blue-instants-that-draw-a-card",
+    "query": "cheap blue instants that draw a card",
+    "filters": {"colors": ["U"], "maxCmc": 2, "cardTypes": ["Instant"]},
+    "checks": ["Does it draw at least one card?", "Can it be cast at instant speed?"],
+    "does": ["Brainstorm", "Opt", "Consider", "Think Twice", "Thought Scour"],
+    "helps": [],
+    "neither": ["Counterspell", "Unsummon", "Spell Pierce"],
+    "better": [["Brainstorm", "Opt"], ["Consider", "Opt"]]
+  },
+  {
+    "id": "protect-my-commander-from-removal",
+    "query": "protect my commander from removal",
+    "filters": {"format": "commander"},
+    "checks": ["Can it protect a creature you control?", "Does it stop removal, for example with hexproof, shroud, indestructible or protection?"],
+    "does": ["Lightning Greaves", "Swiftfoot Boots", "Heroic Intervention", "Tamiyo's Safekeeping", "Mother of Runes", "Whispersilk Cloak"],
+    "helps": ["Steelshaper's Gift"],
+    "neither": ["Sol Ring", "Path to Exile", "Rancor"],
+    "better": [["Lightning Greaves", "Whispersilk Cloak"]]
+  },
+  {
+    "id": "damage-opponents-whenever-a-creature-enters-unde",
+    "query": "damage opponents whenever a creature enters under my control",
+    "filters": {"colors": ["R"]},
+    "checks": ["Does it trigger when a creature you control enters?", "Does it damage an opponent?"],
+    "does": ["Impact Tremors", "Purphoros, God of the Forge", "Warstorm Surge", "Terror of the Peaks", "Witty Roastmaster"],
+    "helps": ["Krenko, Mob Boss", "Hordeling Outburst"],
+    "neither": ["Goblin Guide", "Lightning Bolt", "Fervor"],
+    "better": [["Impact Tremors", "Witty Roastmaster"]]
+  },
+  {
+    "id": "drain-opponents-whenever-a-creature-dies",
+    "query": "drain opponents whenever a creature dies",
+    "filters": {"colors": ["W", "B"]},
+    "checks": ["Does it trigger when a creature dies?", "Does an opponent lose life?", "Do you gain life?"],
+    "does": ["Blood Artist", "Zulaport Cutthroat", "Cruel Celebrant", "Bastion of Remembrance", "Falkenrath Noble"],
+    "helps": ["Viscera Seer", "Bitterblossom"],
+    "neither": ["Gray Merchant of Asphodel", "Grave Pact", "Exsanguinate"],
+    "better": [["Zulaport Cutthroat", "Falkenrath Noble"]]
+  },
+  {
+    "id": "lands-that-can-turn-into-creatures",
+    "query": "lands that can turn into creatures",
+    "filters": {"cardTypes": ["Land"]},
+    "checks": ["Is it a land?", "Can it become a creature?"],
+    "does": ["Mutavault", "Celestial Colonnade", "Raging Ravine", "Treetop Village", "Creeping Tar Pit", "Faceless Haven"],
+    "helps": [],
+    "neither": ["Reliquary Tower", "Command Tower", "Strip Mine"],
+    "better": []
+  },
+  {
+    "id": "make-my-creatures-deal-damage-equal-to-their-tou",
+    "query": "make my creatures deal damage equal to their toughness",
+    "checks": ["Do creatures assign combat damage equal to toughness instead of power?", "Does it affect your creatures?"],
+    "does": ["Assault Formation", "High Alert", "Arcades, the Strategist", "Doran, the Siege Tower"],
+    "helps": [],
+    "neither": ["Wall of Omens", "Giant Growth", "Wall of Blossoms"],
+    "better": []
+  },
+  {
+    "id": "exile-opponents-graveyards",
+    "query": "exile opponents' graveyards",
+    "checks": ["Can it exile cards from a graveyard?", "Can it affect an opponent's graveyard?"],
+    "does": ["Bojuka Bog", "Relic of Progenitus", "Tormod's Crypt", "Leyline of the Void", "Rest in Peace", "Soul-Guide Lantern"],
+    "helps": [],
+    "neither": ["Thoughtseize", "Reanimate", "Path to Exile"],
+    "better": [["Soul-Guide Lantern", "Tormod's Crypt"]]
+  },
+  {
+    "id": "copy-my-instant-and-sorcery-spells",
+    "query": "copy my instant and sorcery spells",
+    "checks": ["Does it copy an instant or sorcery spell?", "Can it copy your own spells?"],
+    "does": ["Twincast", "Reverberate", "Fork", "Swarm Intelligence", "Thousand-Year Storm", "Dualcaster Mage"],
+    "helps": [],
+    "neither": ["Clone", "Counterspell", "Lightning Bolt"],
+    "better": []
+  },
+  {
+    "id": "mana-rocks-that-cost-two-or-less",
+    "query": "mana rocks that cost two or less",
+    "filters": {"format": "commander", "maxCmc": 2, "cardTypes": ["Artifact"]},
+    "checks": ["Is it an artifact that taps for mana?", "Does it cost two mana or less?"],
+    "does": ["Sol Ring", "Arcane Signet", "Fellwar Stone", "Mind Stone", "Mana Vault", "Thought Vessel"],
+    "helps": ["Voltaic Key"],
+    "neither": ["Sensei's Divining Top", "Lightning Greaves", "Skullclamp"],
+    "better": [["Sol Ring", "Mind Stone"], ["Arcane Signet", "Fellwar Stone"]]
+  },
+  {
+    "id": "extra-combat-phases",
+    "query": "extra combat phases",
+    "checks": ["Does it create an additional combat phase?", "Can your creatures attack again in it?"],
+    "does": ["Aggravated Assault", "Relentless Assault", "Seize the Day", "Aurelia, the Warleader", "Moraug, Fury of Akoum", "Combat Celebrant"],
+    "helps": [],
+    "neither": ["Reconnaissance", "Fervor", "Berserk"],
+    "better": []
+  },
+  {
+    "id": "cards-like-rhystic-study",
+    "query": "cards like Rhystic Study",
+    "checks": ["Does it trigger when opponents cast spells?", "Do you draw cards unless they pay?"],
+    "does": ["Mystic Remora", "Esper Sentinel"],
+    "helps": ["Smothering Tithe", "Trouble in Pairs"],
+    "neither": ["Divination", "Counterspell", "Cultivate"],
+    "better": []
+  },
+  {
+    "id": "make-opponents-pay-to-attack-me",
+    "query": "make opponents pay to attack me",
+    "checks": ["Must a player pay a cost to attack you?", "Does it apply to every attacking creature?"],
+    "does": ["Propaganda", "Ghostly Prison", "Sphere of Safety", "Windborn Muse", "Norn's Annex", "Archon of Absolution"],
+    "helps": [],
+    "neither": ["Wrath of God", "Smothering Tithe", "Pacifism"],
+    "better": []
+  },
+  {
+    "id": "permanently-steal-an-opponent-s-creature",
+    "query": "permanently steal an opponent's creature",
+    "checks": ["Do you gain control of an opponent's creature?", "Do you keep it past the end of the turn?"],
+    "does": ["Control Magic", "Mind Control", "Treachery", "Agent of Treachery", "Gilded Drake", "Sower of Temptation"],
+    "helps": [],
+    "neither": ["Act of Treason", "Threaten", "Clone", "Unsummon"],
+    "better": [["Treachery", "Mind Control"], ["Control Magic", "Mind Control"]]
+  },
+  {
+    "id": "let-me-cast-creatures-at-instant-speed",
+    "query": "let me cast creatures at instant speed",
+    "checks": ["Does it let you cast other creature spells as though they had flash?"],
+    "does": ["Vedalken Orrery", "Leyline of Anticipation", "Yeva, Nature's Herald", "Prophet of Kruphix", "Teferi, Mage of Zhalfir", "Alchemist's Refuge"],
+    "helps": [],
+    "neither": ["Restoration Angel", "Cultivate", "Snapcaster Mage"],
+    "better": []
+  },
+  {
+    "id": "mill-an-opponent-s-library",
+    "query": "mill an opponent's library",
+    "checks": ["Does it put cards from a library into a graveyard?", "Can it affect an opponent's library?"],
+    "does": ["Glimpse the Unthinkable", "Maddening Cacophony", "Traumatize", "Hedron Crab", "Ruin Crab", "Mind Sculpt", "Fleet Swallower"],
+    "helps": [],
+    "neither": ["Thoughtseize", "Divination", "Entomb"],
+    "better": [["Glimpse the Unthinkable", "Mind Sculpt"]]
+  },
+  {
+    "id": "destroy-every-land",
+    "query": "destroy every land",
+    "checks": ["Does it destroy lands?", "Does it destroy all of them, not just one?"],
+    "does": ["Armageddon", "Ravages of War", "Jokulhaups", "Obliterate", "Decree of Annihilation", "Catastrophe"],
+    "helps": [],
+    "neither": ["Strip Mine", "Wrath of God", "Wasteland"],
+    "better": []
+  },
+  {
+    "id": "cheap-black-instants-that-kill-a-creature",
+    "query": "cheap black instants that kill a creature",
+    "filters": {"colors": ["B"], "maxCmc": 2, "cardTypes": ["Instant"]},
+    "checks": ["Does it destroy or shrink a target creature enough to kill it?", "Can it be cast at instant speed?"],
+    "does": ["Go for the Throat", "Cut Down", "Infernal Grasp", "Fatal Push", "Heartless Act", "Doom Blade"],
+    "helps": ["Vampiric Tutor"],
+    "neither": ["Dark Ritual", "Entomb", "Corrupted Conviction"],
+    "better": [["Go for the Throat", "Doom Blade"]]
+  },
+  {
+    "id": "give-my-whole-team-haste",
+    "query": "give my whole team haste",
+    "checks": ["Does it give haste?", "Does it affect your creatures as a group?"],
+    "does": ["Fervor", "Urabrask the Hidden", "Samut, Voice of Dissent", "Ogre Battledriver", "Concordant Crossroads"],
+    "helps": ["Lightning Greaves"],
+    "neither": ["Goblin Guide", "Lightning Bolt", "Giant Growth"],
+    "better": []
+  },
+  {
+    "id": "make-my-artifact-spells-cost-less",
+    "query": "make my artifact spells cost less",
+    "checks": ["Does it reduce the cost of artifact spells?", "Does it apply to spells you cast?"],
+    "does": ["Etherium Sculptor", "Foundry Inspector", "Jhoira's Familiar", "Cloud Key", "Semblance Anvil"],
+    "helps": [],
+    "neither": ["Thalia, Guardian of Thraben", "Walking Ballista", "Shatter"],
+    "better": []
+  },
+  {
+    "id": "discard-my-own-cards-to-fill-my-graveyard",
+    "query": "discard my own cards to fill my graveyard",
+    "checks": ["Can it make you discard a card from your hand?", "Can you choose to use it for that purpose?"],
+    "does": ["Faithless Looting", "Putrid Imp", "Wild Mongrel", "Tortured Existence", "Zombie Infestation", "Careful Study"],
+    "helps": ["Entomb"],
+    "neither": ["Divination", "Giant Growth", "Sol Ring"],
+    "better": []
+  },
+  {
+    "id": "win-the-game-without-dealing-damage",
+    "query": "win the game without dealing damage",
+    "checks": ["Does the card say you win the game?", "Can that happen without combat damage?"],
+    "does": ["Thassa's Oracle", "Laboratory Maniac", "Approach of the Second Sun", "Felidar Sovereign", "Test of Endurance", "Revel in Riches"],
+    "helps": ["Demonic Consultation"],
+    "neither": ["Craterhoof Behemoth", "Platinum Angel", "Lightning Bolt"],
+    "better": []
+  },
+  {
+    "id": "one-mana-red-burn-that-can-hit-players",
+    "query": "one mana red burn that can hit players",
+    "filters": {"colors": ["R"], "maxCmc": 1},
+    "checks": ["Does it deal damage?", "Can it target a player?"],
+    "does": ["Lightning Bolt", "Burst Lightning", "Lava Spike", "Shock", "Chain Lightning"],
+    "helps": [],
+    "neither": ["Flame Slash", "Faithless Looting", "Ragavan, Nimble Pilferer"],
+    "better": [["Lightning Bolt", "Shock"], ["Burst Lightning", "Shock"]]
+  },
+  {
+    "id": "give-my-creature-infect",
+    "query": "give my creature infect",
+    "checks": ["Does it give infect to a creature?", "Can it be used on your own creature?"],
+    "does": ["Grafted Exoskeleton", "Tainted Strike", "Triumph of the Hordes", "Phyresis", "Glistening Oil"],
+    "helps": [],
+    "neither": ["Berserk", "Giant Growth", "Rancor"],
+    "better": []
+  },
+  {
+    "id": "search-my-library-for-any-card",
+    "query": "search my library for any card",
+    "filters": {"colors": ["B"]},
+    "checks": ["Does it search your library?", "Can it find any card, not just one type?"],
+    "does": ["Demonic Tutor", "Vampiric Tutor", "Diabolic Tutor", "Imperial Seal", "Grim Tutor", "Diabolic Intent"],
+    "helps": [],
+    "neither": ["Entomb", "Night's Whisper", "Thoughtseize"],
+    "better": [["Demonic Tutor", "Diabolic Tutor"], ["Vampiric Tutor", "Imperial Seal"]]
+  },
+  {
+    "id": "payoffs-for-gaining-life",
+    "query": "payoffs for gaining life",
+    "checks": ["Does it trigger or grow when you gain life?", "Is the payoff something other than more life?"],
+    "does": ["Ajani's Pridemate", "Archangel of Thune", "Sanguine Bond", "Well of Lost Dreams", "Vito, Thorn of the Dusk Rose", "Heliod, Sun-Crowned"],
+    "helps": ["Soul Warden"],
+    "neither": ["Exquisite Blood", "Serra Angel", "Swords to Plowshares"],
+    "better": [["Vito, Thorn of the Dusk Rose", "Sanguine Bond"]]
+  },
+  {
+    "id": "stop-opponents-from-casting-spells-on-my-turn",
+    "query": "stop opponents from casting spells on my turn",
+    "checks": ["Does it stop opponents from casting spells?", "Does it work during your turn?"],
+    "does": ["Grand Abolisher", "Teferi, Time Raveler", "City of Solitude", "Dragonlord Dromoka", "Conqueror's Flail", "Silence"],
+    "helps": [],
+    "neither": ["Counterspell", "Rule of Law", "Thalia, Guardian of Thraben"],
+    "better": []
+  },
+  {
+    "id": "zombies-that-make-my-other-zombies-bigger",
+    "query": "zombies that make my other zombies bigger",
+    "filters": {"colors": ["B"], "cardTypes": ["Creature"]},
+    "checks": ["Is it a Zombie?", "Does it raise the power or toughness of other Zombies?"],
+    "does": ["Death Baron", "Lord of the Accursed", "Undead Warchief", "Cemetery Reaper"],
+    "helps": [],
+    "neither": ["Gravecrawler", "Diregraf Ghoul", "Gray Merchant of Asphodel"],
+    "better": []
+  }
+]

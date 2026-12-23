@@ -69,6 +69,22 @@ class Settings(BaseSettings):
     query_generator_model: str = "gpt-5.4"
     evaluation_model: str = "gpt-5.4-nano"
 
+    # Decision model (card scoring). Not used by live searches yet; see evals/README.md.
+    # Any OpenAI-compatible /decisions endpoint works.
+    decision_api_base_url: str = "https://ai-gateway.vercel.sh/v1"
+    decision_api_key: str = ""
+    decision_model: str = "typesafe-ai/jev"
+    decision_timeout_seconds: float = Field(default=20.0, gt=0)
+    decision_cards_per_call: int = Field(default=20, ge=1)
+    decision_max_questions_per_call: int = Field(default=400, ge=1)
+    decision_max_concurrency: int = Field(default=20, ge=1)
+
+    # Ranking
+    ranking_finalists: int = Field(default=40, ge=1)
+    # True: every card that does the job ranks above every card that only helps.
+    # False: a great helper can beat a weak card that does it.
+    ranking_does_before_helps: bool = True
+
     # Search Loop
     max_search_loops: int = 5
     query_generator_max_tool_rounds: int = Field(default=3, ge=1)

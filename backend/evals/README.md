@@ -1,0 +1,34 @@
+# Test searches
+
+`searches.json` holds 40 searches with hand-labelled cards. They decide which model scores
+cards in the new search loop, and later show whether a change made results better or worse.
+
+Each search has:
+
+- `does`: cards that do what the search asks for
+- `helps`: cards that don't do it but clearly help, such as a tutor that finds one
+- `neither`: tempting wrong answers, often strong cards that miss the point
+- `better`: `[winner, loser]` pairs where the first card should rank higher
+- `checks`: yes/no questions about each card. The query writer will produce these later.
+
+The labels are a first draft. Correct any you disagree with: they define what "best" means.
+"Better" never considers a card's price in money.
+
+## Compare models
+
+From `backend/`:
+
+```bash
+uv run python scripts/compare_scorers.py --estimate   # expected cost, no paid calls
+uv run python scripts/compare_scorers.py              # paid calls, needs DECISION_API_KEY
+```
+
+Card text comes from Scryfall once and is cached in `evals/.cache/` with the results.
+
+These searches only test judging cards that were already found. They don't test finding them
+among every card in the game, which needs the local card index.
+
+## Change the ranking rule
+
+By default, every card that does the job ranks above every card that only helps. Set
+`RANKING_DOES_BEFORE_HELPS=false` to let a great helper beat a weak card that does it.
