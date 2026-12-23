@@ -7,7 +7,7 @@ interface SearchLogProps {
 	rounds: SearchRound[];
 	maxRounds: number;
 	isRunning: boolean;
-	/** What the search is doing right now. */
+	/** What the search is doing right now, or what it has done. */
 	activity: string | null;
 }
 
@@ -16,12 +16,13 @@ export default function SearchLog({ rounds, maxRounds, isRunning, activity }: Se
 	const [isOpen, setIsOpen] = useState(false);
 	const listId = useId();
 	if (rounds.length === 0) {
-		return activity ? <div className="log log-activity">{activity}</div> : null;
+		return activity ? <div className="log">{activity}</div> : null;
 	}
 
 	return (
 		<section aria-label="Scryfall searches" className="log">
 			<div className="log-line">
+				{activity && <span>{activity}</span>}
 				<button
 					aria-controls={listId}
 					aria-expanded={isOpen}
@@ -32,7 +33,6 @@ export default function SearchLog({ rounds, maxRounds, isRunning, activity }: Se
 						? `Scryfall search ${rounds.length} of up to ${maxRounds}`
 						: countOf(rounds.length, 'Scryfall search', 'Scryfall searches')}
 				</button>
-				{activity && <span>{activity}</span>}
 			</div>
 			{isOpen && (
 				<ol id={listId}>

@@ -46,6 +46,8 @@ export interface SearchState {
 	evalProgress: { evaluated: number; total: number } | null;
 	stats: EvalStats | null;
 	cards: ResultCardItem[];
+	/** The last card found to fit. */
+	latestFitId: string | null;
 	error: string | null;
 }
 
@@ -65,6 +67,7 @@ const INITIAL_STATE: SearchState = {
 	evalProgress: null,
 	stats: null,
 	cards: [],
+	latestFitId: null,
 	error: null,
 };
 
@@ -274,6 +277,7 @@ export function useSearch() {
 					setState((prev) => ({
 						...prev,
 						cards: mergeEvaluatedCards(prev.cards, msg.results),
+						latestFitId: msg.results.filter((card) => card.relevant).at(-1)?.id ?? prev.latestFitId,
 					}));
 					break;
 				case 'evaluation_complete':

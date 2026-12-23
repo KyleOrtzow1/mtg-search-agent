@@ -1,6 +1,10 @@
 import { type ReactNode, useMemo, useState } from 'react';
+import { useOpenCard } from '../hooks/useOpenCard';
+import { cx } from '../lib/cx';
 import type { ResultCardItem } from '../types/results';
 import CardPreview from './CardPreview';
+import CardView from './CardView';
+import ResultsPictures from './ResultsPictures';
 import ResultsTable, { type ResultSort, sortCards } from './ResultsTable';
 
 const TYPE_PLURALS: Record<string, string> = { Sorcery: 'Sorceries' };
@@ -31,34 +35,72 @@ function TypeMix({ types }: { types: Record<string, number> }) {
 	);
 }
 
+function SkeletonRows({ count }: { count: number }) {
+	return (
+		<div aria-hidden="true" className="skeleton">
+			{Array.from({ length: count }, (_, index) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: the rows are all alike
+				<div key={index}>
+					<span />
+					<span />
+					<span />
+					<span />
+					<span />
+				</div>
+			))}
+		</div>
+	);
+}
+
 interface ResultsWorkspaceProps {
 	/** The cards that fit. */
 	cards: ResultCardItem[];
-	typeBreakdown?: Record<string, number>;
-	/** Selects the top card by itself, for a search that is not still adding cards. */
-	isSettled: boolean;
-	/** Everything above the table. */
-	children: ReactNode;
-	/** Everything below it. */
+	/** How many cards fit, in words. Left out when there is nothing to count. */
+	title?: string;
+	/** Links next to the count. */
+	actions?: ReactNode;
+	/** The lines under the count. */
+	details?: ReactNode;
+	/** Everything above the count. */
+	banner?: ReactNode;
+	/** Everything between the count and the cards. */
+	children?: ReactNode;
+	/** Everything below the cards. */
 	footer?: ReactNode;
+	typeBreakdown?: Record<string, number>;
+	/** True while the search is still adding cards. */
+	isSearching?: boolean;
+	/** The last card found, shown on the right until the user chooses one. */
+	latestFitId?: string | null;
 }
 
-/** The table of cards and the chosen card, side by side. */
+/** The list of cards with the chosen card beside it, or one card opened large. */
 export default function ResultsWorkspace({
 	cards,
-	typeBreakdown = {},
-	isSettled,
+	title,
+	actions,
+	details,
+	banner,
 	children,
 	footer,
+	typeBreakdown = {},
+	isSearching = false,
+	latestFitId = null,
 }: ResultsWorkspaceProps) {
 	const [sort, setSort] = useState<ResultSort>({ field: 'score', reversed: false });
+	const [layout, setLayout] = useState<'table' | 'pictures'>('table');
 	const [chosenId, setChosenId] = useState<string | null>(null);
 	const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set());
 	const [copyWord, setCopyWord] = useState('Copy as deck list');
+	const { openId, openCard, showCard, closeCard } = useOpenCard();
 
 	const sorted = useMemo(() => sortCards(cards, sort), [cards, sort]);
-	const selected =
-		cards.find((card) => card.id === chosenId) ?? (isSettled ? (sorted[0] ?? null) : null);
+	const chosen = cards.find((card) => card.id === chosenId);
+	const newest = isSearching ? cards.find((card) => card.id === latestFitId) : undefined;
+	const selected = chosen ?? (isSearching ? undefined : sorted[0]);
+	const shown = selected ?? newest;
+	const hasCards = cards.length > 0;
+	const hasSide = hasCards || isSearching;
 
 	function pick(ids: ReadonlySet<string>) {
 		setPickedIds(ids);
@@ -71,6 +113,22 @@ export default function ResultsWorkspace({
 		pick(next);
 	}
 
+	function open(id: string) {
+		setChosenId(id);
+		openCard(id);
+	}
+
+	function choose(id: string) {
+		// Phones have no room for a card beside the list.
+		if (window.matchMedia('(max-width: 800px)').matches) open(id);
+		else setChosenId(id);
+	}
+
+	function show(id: string) {
+		setChosenId(id);
+		showCard(id);
+	}
+
 	async function copyDeckList() {
 		const lines = sorted.filter((card) => pickedIds.has(card.id)).map((card) => `1 ${card.name}`);
 		try {
@@ -81,21 +139,61 @@ export default function ResultsWorkspace({
 		}
 	}
 
+	const opened = openId && cards.find((card) => card.id === openId);
+	if (opened) {
+		return (
+			<CardView
+				cards={sorted}
+				card={opened}
+				pickedIds={pickedIds}
+				onClose={closeCard}
+				onShow={show}
+				onTogglePick={togglePick}
+			/>
+		);
+	}
+
+	const list = {
+		cards: sorted,
+		newestId: newest?.id ?? null,
+		pickedIds,
+		selectedId: selected?.id ?? null,
+		onTogglePick: togglePick,
+	};
 	return (
-		<div className={cards.length > 0 ? 'workspace' : 'workspace workspace-wide'}>
+		<div className={cx('workspace', !hasSide && 'workspace-wide')}>
 			<main className="workspace-main">
-				{children}
-				{cards.length > 0 && (
-					<ResultsTable
-						cards={sorted}
-						pickedIds={pickedIds}
-						selectedId={selected?.id ?? null}
-						sort={sort}
-						onSelect={setChosenId}
-						onSort={setSort}
-						onTogglePick={togglePick}
-					/>
+				{banner}
+				{(title || details) && (
+					<div className="results-head">
+						{title && (
+							<div className="results-count">
+								<b aria-live="polite">{title}</b>
+								<fieldset className="layout-switch">
+									<legend className="sr-only">Show cards as</legend>
+									{(['table', 'pictures'] as const).map((option) => (
+										<button
+											aria-pressed={layout === option}
+											key={option}
+											type="button"
+											onClick={() => setLayout(option)}
+										>
+											{option === 'table' ? 'Table' : 'Pictures'}
+										</button>
+									))}
+								</fieldset>
+								{actions}
+							</div>
+						)}
+						{details}
+					</div>
 				)}
+				{children}
+				{hasCards && layout === 'table' && (
+					<ResultsTable {...list} sort={sort} onSelect={choose} onSort={setSort} />
+				)}
+				{hasCards && layout === 'pictures' && <ResultsPictures {...list} onOpen={open} />}
+				{isSearching && <SkeletonRows count={Math.max(1, 3 - Math.floor(cards.length / 4))} />}
 				{footer}
 				{pickedIds.size > 0 && (
 					<div className="picked-bar">
@@ -109,9 +207,17 @@ export default function ResultsWorkspace({
 					</div>
 				)}
 			</main>
-			{cards.length > 0 && (
+			{hasSide && (
 				<aside aria-label="Selected card" className="workspace-card">
-					{selected && <CardPreview card={selected} key={selected.id} showReason />}
+					{isSearching && !selected && newest && <h2>Just found</h2>}
+					{shown ? (
+						<CardPreview card={shown} key={shown.id} onOpen={() => open(shown.id)} />
+					) : (
+						<div className="preview">
+							<div aria-hidden="true" className="card-blank" />
+							<p className="muted">The first card that fits shows here.</p>
+						</div>
+					)}
 					<TypeMix types={typeBreakdown} />
 				</aside>
 			)}

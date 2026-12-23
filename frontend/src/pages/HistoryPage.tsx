@@ -1,34 +1,77 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../api/client';
-import { artUrl } from '../lib/cards';
-import { countOf, formatDayAndTime } from '../lib/format';
+import CardHand from '../components/CardHand';
+import { MANA_ICONS } from '../components/ManaText';
+import { describeFilters } from '../lib/filters';
+import { countOf, formatDay, formatTime } from '../lib/format';
+import { useSearchContext } from '../search/SearchProvider';
 import type { SearchSessionSummary } from '../types/generated';
 import type { PaginatedResponse } from '../types/utils';
 
 const PAGE_SIZE = 20;
 
 function HistoryRow({ session }: { session: SearchSessionSummary }) {
-	const art = session.top_card_previews
-		.map((card) => ({ id: card.id, url: artUrl(card) }))
-		.filter((picture) => picture.url !== null)
-		.slice(0, 3);
+	const { reviseSearch } = useSearchContext();
+	const { filters, top_card_previews: topCards } = session;
+	const chosen = describeFilters(filters);
+	const link = `/history/${session.id}`;
+	const words = chosen && (
+		<span className="history-filters">
+			{(filters.colors ?? []).map((color) => (
+				<img alt="" key={color} src={MANA_ICONS[color]} />
+			))}
+			{chosen}
+		</span>
+	);
+	const facts = (
+		<span className="history-facts">
+			<span>{countOf(session.total_cards_evaluated, 'card')} read</span>
+			<span>{formatTime(session.created_at)}</span>
+		</span>
+	);
 
+	if (topCards.length > 0) {
+		return (
+			<li>
+				<Link className="history-row" to={link}>
+					<CardHand cards={topCards} isSmall />
+					<span className="history-words">
+						<b>{session.query_text}</b>
+						{words}
+					</span>
+					{facts}
+				</Link>
+			</li>
+		);
+	}
 	return (
-		<li>
-			<Link className="history-row" to={`/history/${session.id}`}>
-				<span className="history-art">
-					{art.map(({ id, url }) => (
-						<img alt="" key={id} loading="lazy" src={url ?? undefined} />
-					))}
-				</span>
-				<b>{session.query_text}</b>
-				<span className="history-read">{countOf(session.total_cards_evaluated, 'card')} read</span>
-				<span>{session.top_card_previews.length > 0 ? 'Finished' : 'Nothing fit'}</span>
-				<span>{formatDayAndTime(session.created_at)}</span>
-			</Link>
+		<li className="history-row">
+			<span className="history-nothing">Nothing fit</span>
+			<span className="history-words">
+				<Link to={link}>
+					<b>{session.query_text}</b>
+				</Link>
+				{words}
+				<button className="link" type="button" onClick={() => reviseSearch(session)}>
+					Change this search
+				</button>
+			</span>
+			{facts}
 		</li>
 	);
+}
+
+/** Puts searches from the same day together. They arrive newest first. */
+function groupByDay(sessions: SearchSessionSummary[]) {
+	const days: Array<{ day: string; sessions: SearchSessionSummary[] }> = [];
+	for (const session of sessions) {
+		const day = formatDay(session.created_at);
+		const last = days.at(-1);
+		if (last?.day === day) last.sessions.push(session);
+		else days.push({ day, sessions: [session] });
+	}
+	return days;
 }
 
 export default function HistoryPage() {
@@ -69,11 +112,16 @@ export default function HistoryPage() {
 			<h1>Your searches</h1>
 			{sessions.length > 0 && (
 				<>
-					<ul className="history">
-						{sessions.map((s) => (
-							<HistoryRow key={s.id} session={s} />
-						))}
-					</ul>
+					{groupByDay(sessions).map(({ day, sessions: daySessions }) => (
+						<section className="history-day" key={day}>
+							<h2>{day}</h2>
+							<ul>
+								{daySessions.map((session) => (
+									<HistoryRow key={session.id} session={session} />
+								))}
+							</ul>
+						</section>
+					))}
 					<p className="muted">Opening a search shows its saved cards. It does not run again.</p>
 				</>
 			)}

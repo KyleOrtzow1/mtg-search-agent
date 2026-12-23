@@ -4,7 +4,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { useSignInPrompt } from '../auth/SignInPrompt';
 import { useFilters } from '../hooks/useFilters';
 import { useSearch } from '../hooks/useSearch';
-import type { FilterState } from '../types/generated';
+import type { FilterState, SearchSessionSummary } from '../types/generated';
+import { focusSearchBox } from './focusSearchBox';
 
 /** How long the landing page takes to clear before the search page opens. */
 const LEAVE_MS = 360;
@@ -44,6 +45,18 @@ function useSearchControls() {
 		reset();
 		setQuery('');
 	}, [reset]);
+
+	/** Puts a past search back in the search box, ready to be changed. */
+	const reviseSearch = useCallback(
+		(session: SearchSessionSummary) => {
+			if (!isSearching) reset();
+			setQuery(session.query_text);
+			showFilters(session.filters);
+			navigate('/search');
+			focusSearchBox();
+		},
+		[isSearching, reset, showFilters, navigate]
+	);
 
 	useEffect(() => {
 		if (!requested || isRestoringSession) return;
@@ -98,6 +111,7 @@ function useSearchControls() {
 		showFilters,
 		runSearch,
 		startOver,
+		reviseSearch,
 		stopSearch: cancel,
 	};
 }

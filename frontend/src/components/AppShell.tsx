@@ -6,7 +6,7 @@ import { cx } from '../lib/cx';
 import { useSearchContext } from '../search/SearchProvider';
 import { SEARCH_BOX_ID, SEARCH_MAX_LENGTH } from '../search/constants';
 import { focusSearchBox } from '../search/focusSearchBox';
-import FilterBar from './FilterBar';
+import FilterRail from './FilterRail';
 
 function HeaderSearch() {
 	const { query, setQuery, runSearch, isSearching } = useSearchContext();
@@ -47,6 +47,16 @@ function HeaderSearch() {
 				Search
 			</button>
 		</form>
+	);
+}
+
+/** The filters on the left of a search, new or saved. */
+export function SearchLayout() {
+	return (
+		<div className="with-rail">
+			<FilterRail />
+			<Outlet />
+		</div>
 	);
 }
 
@@ -94,7 +104,6 @@ export default function AppShell() {
 						</button>
 					)}
 				</nav>
-				{!isLanding && <FilterBar />}
 			</header>
 			<Outlet />
 		</div>

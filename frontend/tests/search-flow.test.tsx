@@ -78,6 +78,14 @@ function shownNames() {
 		.map((box) => box.getAttribute('aria-label')?.replace('Pick ', ''));
 }
 
+/** The test browser cannot go back, so this plays the part of its Back button. */
+function installBackButton(path: string) {
+	return vi.spyOn(window.history, 'go').mockImplementation(() => {
+		window.history.replaceState(null, '', path);
+		window.dispatchEvent(new PopStateEvent('popstate'));
+	});
+}
+
 async function searchFromLanding(text: string) {
 	const user = userEvent.setup();
 	await user.type(await screen.findByLabelText('Describe the card'), text);
@@ -96,7 +104,7 @@ describe('searching', () => {
 		Reflect.deleteProperty(window, 'google');
 		vi.unstubAllEnvs();
 		vi.unstubAllGlobals();
-		vi.clearAllMocks();
+		vi.restoreAllMocks();
 	});
 
 	it('asks a signed-out visitor to sign in, then runs the search they typed', async () => {
@@ -209,6 +217,70 @@ describe('searching', () => {
 		expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
 		await user.click(screen.getByRole('button', { name: 'Clear' }));
 		expect(screen.queryByText(/picked$/)).not.toBeInTheDocument();
+	});
+
+	it('shows the card just found until the user chooses one', async () => {
+		renderApp('/search', fakeApi({ signedIn: true }));
+		const user = await searchFromLanding('outlets');
+		await waitFor(() => expect(socket.send).toHaveBeenCalled());
+
+		const side = () => within(screen.getByRole('complementary', { name: 'Selected card' }));
+		expect(side().getByText('The first card that fits shows here.')).toBeInTheDocument();
+
+		socket.emit(...firstRound());
+		expect(side().getByRole('heading', { name: 'Just found' })).toBeInTheDocument();
+		expect(side().getByRole('img', { name: 'Zed the Cheap' })).toBeInTheDocument();
+
+		await user.click(screen.getByRole('button', { name: 'Best Card' }));
+		expect(side().queryByRole('heading', { name: 'Just found' })).not.toBeInTheDocument();
+		socket.emit({ type: 'evaluation_batch', results: [makeCard('later')] }, ...FINISHED);
+		expect(side().getByRole('img', { name: 'Best Card' })).toBeInTheDocument();
+	});
+
+	it('opens a card large, steps through the list and goes back to it', async () => {
+		const goBack = installBackButton('/search');
+		renderApp('/search', fakeApi({ signedIn: true }));
+		const user = await searchFromLanding('outlets');
+		await waitFor(() => expect(socket.send).toHaveBeenCalled());
+		socket.emit(...firstRound(), ...FINISHED);
+
+		await user.click(screen.getByRole('button', { name: 'Pictures' }));
+		expect(screen.queryByRole('table')).not.toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Open Best Card' }));
+		expect(window.location.search).toBe('?card=best');
+		expect(screen.getByText('1 of 2')).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'See on Scryfall' })).toHaveAttribute(
+			'href',
+			`https://scryfall.com/search?q=${encodeURIComponent('!"Best Card"')}`
+		);
+		await user.click(screen.getByRole('button', { name: 'Pick this card' }));
+		expect(screen.getByRole('button', { name: 'Picked' })).toBeInTheDocument();
+
+		await user.keyboard('{ArrowRight}');
+		expect(screen.getByRole('heading', { name: 'Zed the Cheap' })).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Next' }));
+		expect(screen.getByRole('heading', { name: 'Best Card' })).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Previous' }));
+		expect(screen.getByText('2 of 2')).toBeInTheDocument();
+
+		await user.click(screen.getByRole('button', { name: 'All cards' }));
+		expect(goBack).toHaveBeenCalledWith(-1);
+		expect(await screen.findByRole('button', { name: 'Open Zed the Cheap' })).toHaveFocus();
+		expect(screen.getByLabelText('Pick Best Card')).toBeChecked();
+	});
+
+	it('opens a tapped card large on a phone', async () => {
+		vi.stubGlobal('matchMedia', () => ({ matches: true }));
+		installBackButton('/search');
+		renderApp('/search', fakeApi({ signedIn: true }));
+		const user = await searchFromLanding('outlets');
+		await waitFor(() => expect(socket.send).toHaveBeenCalled());
+		socket.emit(...firstRound(), ...FINISHED);
+
+		await user.click(screen.getByRole('button', { name: 'Best Card' }));
+		expect(screen.getByRole('heading', { name: 'Best Card' })).toBeInTheDocument();
+		await user.keyboard('{Escape}');
+		expect(await screen.findByRole('table')).toBeInTheDocument();
 	});
 
 	it('opens the Scryfall queries and the cards left out on request', async () => {
@@ -332,6 +404,14 @@ describe('landing page', () => {
 		await user.click(screen.getByRole('button', { name: 'Any card type' }));
 		await user.click(screen.getByLabelText('Creature'));
 		expect(screen.getByText(/None of these 12 fit/)).toBeInTheDocument();
+		await user.click(screen.getByLabelText('Artifact'));
+		expect(screen.getByText(/all of these at once/)).toBeInTheDocument();
+		await user.click(screen.getByLabelText('Artifact'));
+		await user.keyboard('{Escape}');
+		expect(screen.getByRole('button', { name: 'Creature' })).toHaveFocus();
+		expect(screen.queryByLabelText('Creature')).not.toBeInTheDocument();
+		await user.selectOptions(screen.getByLabelText('Match colors by'), 'By card color');
+		await user.selectOptions(screen.getByLabelText('Match colors by'), 'By color identity');
 		await user.selectOptions(screen.getByLabelText('Format'), 'Pauper');
 		expect(screen.getByText('A search covers every card in the format')).toBeInTheDocument();
 
@@ -351,18 +431,41 @@ describe('landing page', () => {
 			'/',
 			fakeApi({
 				signedIn: true,
-				routes: { 'GET /api/search/history': () => json(pageOf([makeSession('a')])) },
+				routes: {
+					'GET /api/search/history': () => json(pageOf([makeSession('a'), makeSession('b')])),
+				},
 			})
 		);
-		expect(await screen.findByRole('link', { name: /Search a/ })).toHaveAttribute(
+		expect(await screen.findByRole('heading', { name: 'Search a' })).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'Open these cards' })).toHaveAttribute(
 			'href',
 			'/history/a'
 		);
+		expect(screen.getByRole('link', { name: /Search b/ })).toHaveAttribute('href', '/history/b');
 		expect(window.location.pathname).toBe('/search');
+	});
+
+	it('offers examples to signed-in users without a history', async () => {
+		renderApp('/search', fakeApi({ signedIn: true }));
 		await userEvent
 			.setup()
-			.click(screen.getByRole('button', { name: 'Sacrifice a creature for mana' }));
+			.click(await screen.findByRole('button', { name: 'Sacrifice a creature for mana' }));
 		expect(screen.getByLabelText('Describe the card')).toHaveValue('Sacrifice a creature for mana');
+	});
+
+	it('offers to change a last search that found nothing', async () => {
+		const nothing = makeSession('a', { top_card_previews: [] });
+		renderApp(
+			'/search',
+			fakeApi({
+				signedIn: true,
+				routes: { 'GET /api/search/history': () => json(pageOf([nothing])) },
+			})
+		);
+		await userEvent
+			.setup()
+			.click(await screen.findByRole('button', { name: 'Change this search' }));
+		expect(screen.getByLabelText('Describe the card')).toHaveValue('Search a');
 	});
 });
 
@@ -373,10 +476,14 @@ describe('the top of the page', () => {
 		vi.unstubAllGlobals();
 	});
 
-	it.each(['/search', '/history', '/settings'])('has search and filters on %s', async (path) => {
+	it.each([
+		['/search', 1],
+		['/history', 0],
+		['/settings', 0],
+	])('has a search box on %s, with filters where they matter', async (path, filterCount) => {
 		renderApp(path, fakeApi({ signedIn: true }));
 		expect(await screen.findByLabelText('Describe the card')).toBeInTheDocument();
-		expect(screen.getByRole('region', { name: 'Filters' })).toBeInTheDocument();
+		expect(screen.queryAllByRole('complementary', { name: 'Filters' })).toHaveLength(filterCount);
 	});
 
 	it('opens an empty search page from the site name', async () => {
@@ -393,7 +500,9 @@ describe('the top of the page', () => {
 		socket.emit(...FINISHED);
 		await user.click(screen.getByRole('link', { name: 'Oracle Search' }));
 		expect(window.location.pathname).toBe('/search');
-		expect(screen.getByRole('heading', { name: 'Describe the card you want' })).toBeInTheDocument();
+		expect(
+			await screen.findByRole('heading', { name: 'Describe the card you want' })
+		).toBeInTheDocument();
 		expect(screen.getByLabelText('Describe the card')).toHaveValue('');
 		expect(screen.getByLabelText('Describe the card')).toHaveFocus();
 	});
@@ -402,14 +511,10 @@ describe('the top of the page', () => {
 		const { api } = renderApp('/search', fakeApi({ signedIn: true }));
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole('button', { name: 'Black' }));
-		await user.selectOptions(screen.getByLabelText('Match colors by'), 'By card color');
-		await user.click(screen.getByRole('button', { name: 'Any card type' }));
-		await user.click(screen.getByLabelText('Creature'));
-		await user.click(screen.getByLabelText('Artifact'));
+		await user.click(screen.getByLabelText('Go by card color, not color identity'));
+		await user.click(screen.getByRole('button', { name: 'Creature' }));
+		await user.click(screen.getByRole('button', { name: 'Artifact' }));
 		expect(screen.getByText(/all of these at once/)).toBeInTheDocument();
-		await user.keyboard('{Escape}');
-		expect(screen.getByRole('button', { name: 'Creature + Artifact' })).toHaveFocus();
-		expect(screen.queryByLabelText('Creature')).not.toBeInTheDocument();
 		await user.type(screen.getByLabelText('Highest mana cost'), '3');
 		expect(
 			screen.getByRole('button', { name: /Black, Creature, Artifact, Cost up to 3/ })

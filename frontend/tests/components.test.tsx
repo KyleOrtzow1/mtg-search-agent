@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import CardPreview from '../src/components/CardPreview';
 import ManaText from '../src/components/ManaText';
+import { cardWords } from '../src/lib/cards';
 import { hasFilters, sameFilters } from '../src/lib/filters';
 import { formatDay } from '../src/lib/format';
 import { filterDemoCards } from '../src/search/demoCards';
@@ -27,22 +28,21 @@ describe('CardPreview', () => {
 				{ name: 'Back', image_uris: { normal: 'https://img.example/back.jpg' } },
 			],
 		});
-		render(<CardPreview card={toEvaluatedResultCard(card, 0)} />);
+		const onOpen = vi.fn();
+		render(<CardPreview card={toEvaluatedResultCard(card, 0)} onOpen={onOpen} />);
 		expect(screen.getByRole('img', { name: 'Front' })).toBeInTheDocument();
 		await userEvent.setup().click(screen.getByRole('button', { name: 'Turn card over' }));
 		expect(screen.getByRole('img', { name: 'Back' })).toHaveAttribute(
 			'src',
 			'https://img.example/back.jpg'
 		);
-		expect(screen.getByRole('link', { name: 'Open on Scryfall' })).toHaveAttribute(
-			'href',
-			`https://scryfall.com/search?q=${encodeURIComponent('!"Front // Back"')}`
-		);
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Open card' }));
+		expect(onOpen).toHaveBeenCalledOnce();
 	});
 
 	it('draws the card itself when there is no picture', () => {
 		const card = makeCard('plain', { image_uris: null });
-		render(<CardPreview card={toEvaluatedResultCard(card, 0)} />);
+		render(<CardPreview card={toEvaluatedResultCard(card, 0)} onOpen={vi.fn()} />);
 		expect(screen.getByText('Card plain')).toBeInTheDocument();
 		expect(screen.getByText('1/1')).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Turn card over' })).not.toBeInTheDocument();
@@ -50,6 +50,21 @@ describe('CardPreview', () => {
 });
 
 describe('helpers', () => {
+	it('reads the words of the side that shows, or of every part of a one-sided card', () => {
+		const faces = [
+			{ name: 'A', type_line: 'Creature', oracle_text: 'Flying' },
+			{ name: 'B', type_line: 'Instant', oracle_text: 'Draw a card.' },
+		];
+		const split = makeCard('split', { type_line: 'Both', oracle_text: '', card_faces: faces });
+		expect(cardWords(split)).toEqual({ type: 'Both', text: 'Flying\nDraw a card.' });
+		const picture = { normal: 'https://img.example/side.jpg' };
+		const twoSided = {
+			...split,
+			card_faces: faces.map((face) => ({ ...face, image_uris: picture })),
+		};
+		expect(cardWords(twoSided, 1)).toEqual({ type: 'Instant', text: 'Draw a card.' });
+	});
+
 	it('compares filters by what they do', () => {
 		expect(
 			sameFilters({ ...NO_FILTERS, colors: ['B', 'U'] }, { ...NO_FILTERS, colors: ['U', 'B'] })

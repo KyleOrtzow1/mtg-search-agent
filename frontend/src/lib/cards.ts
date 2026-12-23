@@ -24,9 +24,26 @@ export function cardImageUrl(card: CardImages, face = 0): string | null {
 	return pickImage(card, ['normal', 'large', 'png', 'border_crop', 'small'], face);
 }
 
+/** A picture of the whole card for places where it is about the size of a stamp. */
+export function smallCardImageUrl(card: CardImages): string | null {
+	return pickImage(card, ['small', 'normal', 'large', 'png', 'border_crop']);
+}
+
 /** True when the card has a separate picture for its other side. */
 export function hasTwoSides(card: CardImages): boolean {
 	return (card.card_faces ?? []).filter((face) => face.image_uris).length > 1;
+}
+
+type CardWords = Pick<Card, 'type_line' | 'oracle_text' | 'card_faces'>;
+
+/** The type and rules text of the side that is showing, or of the whole card. */
+export function cardWords(card: CardWords & CardImages, face = 0): { type: string; text: string } {
+	const side = hasTwoSides(card) ? card.card_faces?.[face] : undefined;
+	const allFaces = (card.card_faces ?? []).map((part) => part.oracle_text).filter(Boolean);
+	return {
+		type: side?.type_line || card.type_line,
+		text: side?.oracle_text || card.oracle_text || allFaces.join('\n'),
+	};
 }
 
 export function manaCost(card: Pick<Card, 'mana_cost' | 'card_faces'>): string {

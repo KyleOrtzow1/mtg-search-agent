@@ -4,6 +4,7 @@ import manaG from '../assets/mana/G.svg';
 import manaR from '../assets/mana/R.svg';
 import manaU from '../assets/mana/U.svg';
 import manaW from '../assets/mana/W.svg';
+import { COLOR_NAMES } from '../lib/filters';
 import type { Color } from '../types/generated';
 
 export const MANA_ICONS: Record<Color, string> = {
@@ -13,15 +14,6 @@ export const MANA_ICONS: Record<Color, string> = {
 	R: manaR,
 	G: manaG,
 	C: manaC,
-};
-
-export const COLOR_NAMES: Record<Color, string> = {
-	W: 'White',
-	U: 'Blue',
-	B: 'Black',
-	R: 'Red',
-	G: 'Green',
-	C: 'Colorless',
 };
 
 function isColor(symbol: string): symbol is Color {

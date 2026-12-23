@@ -118,12 +118,17 @@ mtg-search-agent/
 │       │
 │       ├── components/
 │       │   ├── AppShell.tsx         # Header, search box, page frame
-│       │   ├── ResultsWorkspace.tsx # Table and chosen card side by side
-│       │   ├── FilterBar.tsx        # Colors, card types, mana cost, format
-│       │   ├── RecentSearches.tsx   # Links to the latest searches
+│       │   ├── ResultsWorkspace.tsx # Cards that fit and the chosen card, side by side
+│       │   ├── FilterRail.tsx       # Filters down the left of a search
+│       │   ├── FilterBar.tsx        # The same filters in a row, on the landing page
+│       │   ├── LastSearches.tsx     # The last search and the ones before it
 │       │   ├── ExampleSearches.tsx  # Searches to try
 │       │   ├── ResultsTable.tsx     # Sortable table of cards that fit
-│       │   ├── CardPreview.tsx      # The chosen card
+│       │   ├── ResultsPictures.tsx  # The same cards as pictures
+│       │   ├── CardPreview.tsx      # The chosen card, beside the list
+│       │   ├── CardView.tsx         # One card opened large
+│       │   ├── CardPicture.tsx      # A card's picture, or a drawing of it
+│       │   ├── CardHand.tsx         # Up to five cards held like a hand
 │       │   ├── LeftOutCards.tsx     # Cards read but judged not to fit
 │       │   ├── SearchLog.tsx        # Closed drop-down with the Scryfall queries
 │       │   ├── TextCard.tsx         # A card drawn from its text
@@ -131,7 +136,8 @@ mtg-search-agent/
 │       │
 │       ├── hooks/
 │       │   ├── useSearch.ts
-│       │   └── useFilters.ts
+│       │   ├── useFilters.ts
+│       │   └── useOpenCard.ts       # The opened card, kept in the address
 │       │
 │       ├── lib/                     # Card links, filter and date helpers
 │       │
@@ -706,13 +712,13 @@ Search initiation happens over WebSocket, not REST.
 ### Key Components
 
 - **LandingPage**: Open to everyone. Large search box beside 12 sample cards that light up when they match what is typed and filtered. Signed-in users skip it and get the search page.
-- **AppShell**: On every other page, the search box and `FilterBar` stay at the top. The site name opens an empty search page.
+- **AppShell**: On every other page, the search box stays at the top. Searches, new or saved, also have `FilterRail` on the left. The site name opens an empty search page.
 - **SignInPrompt**: Pop-up that asks for Google sign-in, then carries on with what the visitor was doing.
-- **SearchPage**: The running or latest search, shown in a `ResultsWorkspace`. Before a search, it lists recent and example searches.
-- **ResultsWorkspace**: A sortable table of cards that fit (score, name, cost, why it fits), with the chosen card on the right. Picked cards can be copied as a deck list. Shared by live and past searches.
-- **FilterBar**: Color, card type, mana cost and format in a row under the search box, folded behind a button on phones. Edits are saved to user preferences and apply to the next search.
+- **SearchPage**: The running or latest search, shown in a `ResultsWorkspace`. Before a search, it shows the last search with its top cards and links to earlier ones, or example searches when there are none.
+- **ResultsWorkspace**: The cards that fit, as a sortable table (score, name, cost, why it fits) or as pictures. The chosen card stays in view on the right while the list scrolls. During a search that place shows the card just found. A card can be opened large (`?card=<id>` in the address), and on phones a tap does so. Picked cards can be copied as a deck list. Shared by live and past searches.
+- **FilterRail / FilterBar**: Color, card type, mana cost and format, down the left of a search or in a row on the landing page. They fold behind a button in narrow windows. Edits are saved to user preferences and apply to the next search.
 - **SearchLog**: Closed drop-down listing the Scryfall queries of a live search. Past searches do not store their queries.
-- **HistoryPage / PastSearchPage**: List of finished searches, and the saved cards of one of them.
+- **HistoryPage / PastSearchPage**: Finished searches grouped by day, and the saved cards of one of them.
 
 ### State Management
 

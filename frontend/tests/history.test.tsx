@@ -32,14 +32,47 @@ describe('history list', () => {
 		);
 		const newest = await screen.findByRole('link', { name: /Search new/ });
 		expect(newest).toHaveTextContent('12 cards read');
-		expect(newest).toHaveTextContent('Finished');
 
 		await userEvent.setup().click(screen.getByRole('button', { name: 'Show older searches' }));
-		expect(await screen.findByRole('link', { name: /Search old/ })).toHaveTextContent(
-			'Nothing fit'
-		);
+		expect(await screen.findByRole('link', { name: /Search old/ })).toBeInTheDocument();
+		expect(screen.getByText('Nothing fit')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: /Search new/ })).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Show older searches' })).not.toBeInTheDocument();
+	});
+
+	it('groups searches by day and puts one that found nothing back in the search box', async () => {
+		const longAgo = new Date(2020, 0, 5, 12).toISOString();
+		renderApp(
+			'/history',
+			fakeApi({
+				signedIn: true,
+				routes: {
+					'GET /api/search/history': () =>
+						json(
+							pageOf([
+								makeSession('a'),
+								makeSession('b'),
+								makeSession('c', {
+									created_at: longAgo,
+									filters: { ...NO_FILTERS, colors: ['B'], format: 'pauper' },
+									top_card_previews: [],
+								}),
+							])
+						),
+				},
+			})
+		);
+		await screen.findByRole('link', { name: /Search a/ });
+		const days = screen.getAllByRole('heading', { level: 2 }).map((day) => day.textContent);
+		expect(days).toEqual(['Today', 'January 5, 2020']);
+		expect(screen.getByText('Black, Pauper')).toBeInTheDocument();
+
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Change this search' }));
+		expect(window.location.pathname).toBe('/search');
+		expect(screen.getByLabelText('Describe the card')).toHaveValue('Search c');
+		expect(screen.getByLabelText('Describe the card')).toHaveFocus();
+		expect(screen.getByRole('button', { name: 'Black' })).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByLabelText('Format')).toHaveValue('pauper');
 	});
 
 	it('can try again after a failure', async () => {

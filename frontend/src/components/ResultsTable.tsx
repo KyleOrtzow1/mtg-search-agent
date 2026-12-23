@@ -1,7 +1,6 @@
 import { artUrl, manaCost } from '../lib/cards';
 import { cx } from '../lib/cx';
 import type { ResultCardItem, ResultSortField } from '../types/results';
-import CardPreview from './CardPreview';
 import ManaText from './ManaText';
 
 export interface ResultSort {
@@ -29,8 +28,15 @@ export function sortCards(cards: ResultCardItem[], sort: ResultSort): ResultCard
 	});
 }
 
+/** Finds a card's button again after a visit to its own page. */
+export function cardButtonId(cardId: string): string {
+	return `open-${cardId}`;
+}
+
 interface ResultsTableProps {
 	cards: ResultCardItem[];
+	/** The card to draw the eye to, because it was just found. */
+	newestId: string | null;
 	selectedId: string | null;
 	pickedIds: ReadonlySet<string>;
 	sort: ResultSort;
@@ -41,6 +47,7 @@ interface ResultsTableProps {
 
 export default function ResultsTable({
 	cards,
+	newestId,
 	selectedId,
 	pickedIds,
 	sort,
@@ -88,7 +95,10 @@ export default function ResultsTable({
 					const art = artUrl(card);
 					const score = card.power_score ?? 0;
 					return (
-						<tr className={cx(isSelected && 'is-selected')} key={card.id}>
+						<tr
+							className={cx(isSelected && 'is-selected', card.id === newestId && 'is-new')}
+							key={card.id}
+						>
 							<td className="results-pick">
 								<input
 									aria-label={`Pick ${card.name}`}
@@ -104,7 +114,12 @@ export default function ResultsTable({
 								</span>
 							</td>
 							<td className="results-name">
-								<button aria-pressed={isSelected} type="button" onClick={() => onSelect(card.id)}>
+								<button
+									aria-pressed={isSelected}
+									id={cardButtonId(card.id)}
+									type="button"
+									onClick={() => onSelect(card.id)}
+								>
 									{art ? (
 										<img alt="" loading="lazy" src={art} />
 									) : (
@@ -119,11 +134,6 @@ export default function ResultsTable({
 								</span>
 							</td>
 							<td className="results-why">{card.reasoning}</td>
-							{isSelected && (
-								<td className="results-detail">
-									<CardPreview card={card} key={card.id} />
-								</td>
-							)}
 						</tr>
 					);
 				})}

@@ -18,12 +18,12 @@ export function formatDay(value: string, now = new Date()): string {
 	});
 }
 
+export function formatTime(value: string): string {
+	return new Date(value).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
 export function formatDayAndTime(value: string, now = new Date()): string {
-	const time = new Date(value).toLocaleTimeString(undefined, {
-		hour: 'numeric',
-		minute: '2-digit',
-	});
-	return `${formatDay(value, now)}, ${time}`;
+	return `${formatDay(value, now)}, ${formatTime(value)}`;
 }
 
 export function countOf(count: number, one: string, many = `${one}s`): string {

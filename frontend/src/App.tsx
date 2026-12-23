@@ -1,7 +1,7 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth, wasSignedIn } from './auth/AuthProvider';
 import { SignInPromptProvider, useSignInPrompt } from './auth/SignInPrompt';
-import AppShell from './components/AppShell';
+import AppShell, { SearchLayout } from './components/AppShell';
 import HistoryPage from './pages/HistoryPage';
 import LandingPage from './pages/LandingPage';
 import PastSearchPage from './pages/PastSearchPage';
@@ -53,10 +53,14 @@ export default function App() {
 						<Routes>
 							<Route element={<AppShell />}>
 								<Route index element={<Entry />} />
-								<Route path="search" element={<SearchPage />} />
+								<Route element={<SearchLayout />}>
+									<Route path="search" element={<SearchPage />} />
+								</Route>
 								<Route element={<RequireAuth title="Your searches" />}>
 									<Route path="history" element={<HistoryPage />} />
-									<Route path="history/:sessionId" element={<PastSearchPage />} />
+									<Route element={<SearchLayout />}>
+										<Route path="history/:sessionId" element={<PastSearchPage />} />
+									</Route>
 								</Route>
 								<Route element={<RequireAuth title="Settings" />}>
 									<Route path="settings" element={<SettingsPage />} />

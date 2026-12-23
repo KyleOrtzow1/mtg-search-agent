@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import ExampleSearches from '../components/ExampleSearches';
+import LastSearches from '../components/LastSearches';
 import LeftOutCards from '../components/LeftOutCards';
-import RecentSearches from '../components/RecentSearches';
 import ResultsWorkspace from '../components/ResultsWorkspace';
 import SearchLog from '../components/SearchLog';
 import { NO_FILTERS, hasFilters, sameFilters } from '../lib/filters';
@@ -10,16 +10,43 @@ import { countOf } from '../lib/format';
 import { useSearchContext } from '../search/SearchProvider';
 import { focusSearchBox } from '../search/focusSearchBox';
 
-export default function SearchPage() {
+/** What the page shows before there is a search. */
+function SearchStart() {
 	const { user, isRestoringSession } = useAuth();
-	const { search, isSearching, query, setQuery, filters, runSearch, stopSearch } =
-		useSearchContext();
+	const { query, runSearch } = useSearchContext();
+
+	if (isRestoringSession) return <main />;
+	if (!user && query.trim()) {
+		return (
+			<main className="message">
+				<h1>Sign in to run this search</h1>
+				<p>Your words and filters stay as they are.</p>
+				<button className="button" type="button" onClick={() => runSearch(query)}>
+					Sign in
+				</button>
+			</main>
+		);
+	}
+	const welcome = (
+		<main className="message">
+			<h1>Describe the card you want</h1>
+			<p>Type what it should do in the box above. The filters narrow what gets searched.</p>
+			<ExampleSearches onChoose={focusSearchBox} />
+		</main>
+	);
+	return user ? <LastSearches fallback={welcome} /> : welcome;
+}
+
+export default function SearchPage() {
+	const { search, isSearching, setQuery, filters, runSearch, stopSearch } = useSearchContext();
 	const { status, submittedQuery, submittedFilters, evalProgress, phase } = search;
 
 	// Coming back to a search shows the words it ran with.
 	useEffect(() => {
 		if (submittedQuery) setQuery(submittedQuery);
 	}, [submittedQuery, setQuery]);
+
+	if (status === 'idle') return <SearchStart />;
 
 	const fitting = search.cards.filter((card) => card.relevant === true);
 	const leftOut = search.cards.filter((card) => card.relevant === false);
@@ -33,9 +60,16 @@ export default function SearchPage() {
 	else if (phase === 'searching') activity = 'Searching Scryfall';
 	else if (phase === 'evaluating') {
 		activity = evalProgress
-			? `Read ${evalProgress.evaluated} of ${countOf(evalProgress.total, 'card')}`
+			? `Read ${readCount} of ${countOf(search.cards.length, 'card')}`
 			: 'Reading cards';
 	} else if (isSearching) activity = 'Starting';
+	else if (readCount > 0) activity = `Read ${countOf(readCount, 'card')}`;
+
+	const fitCount = `${countOf(fitting.length, 'card')} ${fitting.length === 1 ? 'fits' : 'fit'}`;
+	let title: string | undefined;
+	if (isSearching) title = `${fitCount} so far`;
+	else if (status === 'cancelled') title = `You stopped this search. ${fitCount}`;
+	else if (fitting.length > 0) title = fitCount;
 
 	function searchAgain() {
 		if (submittedQuery) runSearch(submittedQuery);
@@ -43,77 +77,64 @@ export default function SearchPage() {
 
 	return (
 		<ResultsWorkspace
-			cards={fitting}
-			footer={!isSearching && fitting.length > 0 && <LeftOutCards cards={leftOut} />}
-			isSettled={!isSearching}
-			// A new search starts with nothing picked.
-			key={search.searchId}
-			typeBreakdown={search.stats?.type_breakdown}
-		>
-			<h1 className="sr-only">Search results</h1>
-			<SearchLog
-				activity={activity}
-				isRunning={isSearching}
-				maxRounds={search.maxLoops}
-				rounds={search.rounds}
-			/>
-
-			{status === 'idle' &&
-				(!user && !isRestoringSession && query.trim() ? (
-					<section className="message">
-						<h2>Sign in to run this search</h2>
-						<p>Your words and filters stay as they are.</p>
-						<button className="button" type="button" onClick={() => runSearch(query)}>
-							Sign in
-						</button>
-					</section>
-				) : (
-					<section className="message">
-						<h2>Describe the card you want</h2>
-						<p>Type what it should do in the box above. The filters narrow what gets searched.</p>
-						{user && <RecentSearches />}
-						<ExampleSearches onChoose={focusSearchBox} />
-					</section>
-				))}
-
-			{status === 'error' && (
-				<section className="alert" role="alert">
-					<div>
-						<h2>The search stopped before it finished</h2>
-						<p>{search.error}</p>
-						{fitting.length > 0 && (
-							<p>{countOf(fitting.length, 'card')} came through before that. There may be more.</p>
-						)}
-					</div>
-					<button className="button" type="button" onClick={searchAgain}>
-						Search again
-					</button>
-				</section>
-			)}
-
-			{isSearching && (
-				<div className="results-count">
-					<b aria-live="polite">
-						{countOf(fitting.length, 'card')} {fitting.length === 1 ? 'fits' : 'fit'} so far
-					</b>
+			actions={
+				isSearching ? (
 					<button className="link" disabled={search.stopping} type="button" onClick={stopSearch}>
 						{search.stopping ? 'Stopping' : 'Stop here'}
 					</button>
-				</div>
-			)}
-
-			{(status === 'cancelled' || (status === 'complete' && fitting.length > 0)) && (
-				<div className="results-count">
-					<b aria-live="polite">
-						{status === 'cancelled' && 'You stopped this search. '}
-						{countOf(fitting.length, 'card')} {fitting.length === 1 ? 'fits' : 'fit'}
-					</b>
-					<button className="link" type="button" onClick={searchAgain}>
-						Search again
-					</button>
-				</div>
-			)}
-
+				) : (
+					status !== 'error' && (
+						<button className="link" type="button" onClick={searchAgain}>
+							Search again
+						</button>
+					)
+				)
+			}
+			banner={
+				<>
+					<h1 className="sr-only">Search results</h1>
+					{status === 'error' && (
+						<section className="alert" role="alert">
+							<div>
+								<h2>The search stopped before it finished</h2>
+								<p>{search.error}</p>
+								{fitting.length > 0 && (
+									<p>
+										{countOf(fitting.length, 'card')} came through before that. There may be more.
+									</p>
+								)}
+							</div>
+							<button className="button" type="button" onClick={searchAgain}>
+								Search again
+							</button>
+						</section>
+					)}
+				</>
+			}
+			cards={fitting}
+			details={
+				<>
+					{isSearching && (
+						<div aria-hidden="true" className="meter">
+							<span style={{ width: `${(readCount / (search.cards.length || 1)) * 100}%` }} />
+						</div>
+					)}
+					<SearchLog
+						activity={activity}
+						isRunning={isSearching}
+						maxRounds={search.maxLoops}
+						rounds={search.rounds}
+					/>
+				</>
+			}
+			footer={!isSearching && fitting.length > 0 && <LeftOutCards cards={leftOut} />}
+			isSearching={isSearching}
+			// A new search starts with nothing picked.
+			key={search.searchId}
+			latestFitId={search.latestFitId}
+			title={title}
+			typeBreakdown={search.stats?.type_breakdown}
+		>
 			{filtersChanged && (
 				<div className="notice">
 					<p>These cards were found with your earlier filters.</p>

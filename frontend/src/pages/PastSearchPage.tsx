@@ -100,7 +100,34 @@ function PastSearchView({ sessionId }: { sessionId: string }) {
 
 	return (
 		<ResultsWorkspace
+			actions={
+				session && (
+					<button className="link" type="button" onClick={() => runSearch(session.query_text)}>
+						Search again
+					</button>
+				)
+			}
+			banner={
+				<>
+					<h1 className="sr-only">
+						{session ? `Saved search: ${session.query_text}` : 'Saved search'}
+					</h1>
+					<div className="saved-bar">
+						<Link className="link" to="/history">
+							<span aria-hidden="true">←</span> All searches
+						</Link>
+						{session && <span>Saved results. {formatDayAndTime(session.created_at)}</span>}
+					</div>
+				</>
+			}
 			cards={cards}
+			details={
+				session ? (
+					<p className="log">Read {countOf(session.total_cards_evaluated, 'card')}</p>
+				) : (
+					!error && <p className="log">Loading</p>
+				)
+			}
 			footer={
 				past && (
 					<LeftOutCards
@@ -110,18 +137,9 @@ function PastSearchView({ sessionId }: { sessionId: string }) {
 					/>
 				)
 			}
-			isSettled
+			title={session && `${countOf(cards.length, 'card')} ${cards.length === 1 ? 'fits' : 'fit'}`}
 			typeBreakdown={stats?.type_breakdown}
 		>
-			<h1 className="sr-only">
-				{session ? `Saved search: ${session.query_text}` : 'Saved search'}
-			</h1>
-			<div className="saved-bar">
-				<Link className="link" to="/history">
-					<span aria-hidden="true">←</span> All searches
-				</Link>
-				{session && <span>Saved results. {formatDayAndTime(session.created_at)}</span>}
-			</div>
 			{error && (
 				<section className="alert" role="alert">
 					<div>
@@ -131,17 +149,6 @@ function PastSearchView({ sessionId }: { sessionId: string }) {
 						Try again
 					</button>
 				</section>
-			)}
-			{!past && !error && <p className="log log-activity">Loading</p>}
-			{session && (
-				<div className="results-count">
-					<b>
-						{countOf(cards.length, 'card')} {cards.length === 1 ? 'fits' : 'fit'}
-					</b>
-					<button className="link" type="button" onClick={() => runSearch(session.query_text)}>
-						Search again
-					</button>
-				</div>
 			)}
 		</ResultsWorkspace>
 	);

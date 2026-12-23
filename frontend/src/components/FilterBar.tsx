@@ -1,51 +1,20 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../lib/cx';
-import { NO_FILTERS, hasFilters, normalizeFilters } from '../lib/filters';
+import {
+	CARD_TYPES,
+	COLORS,
+	COLOR_NAMES,
+	FORMAT_NAMES,
+	NO_FILTERS,
+	describeFilters,
+	hasFilters,
+	normalizeFilters,
+	parseManaCost,
+	toggle,
+} from '../lib/filters';
 import { useSearchContext } from '../search/SearchProvider';
-import type { CardType, Color, FilterState, Format } from '../types/generated';
-import { COLOR_NAMES, MANA_ICONS } from './ManaText';
-
-const COLORS: Color[] = ['W', 'U', 'B', 'R', 'G', 'C'];
-const CARD_TYPES: CardType[] = [
-	'Creature',
-	'Instant',
-	'Sorcery',
-	'Enchantment',
-	'Artifact',
-	'Planeswalker',
-	'Land',
-];
-const FORMAT_NAMES: Record<Format, string> = {
-	commander: 'Commander',
-	standard: 'Standard',
-	modern: 'Modern',
-	pioneer: 'Pioneer',
-	legacy: 'Legacy',
-	vintage: 'Vintage',
-	pauper: 'Pauper',
-};
-
-function toggle<T>(list: T[], item: T): T[] {
-	return list.includes(item) ? list.filter((entry) => entry !== item) : [...list, item];
-}
-
-function parseManaCost(value: string): number | null {
-	const parsed = Number.parseInt(value, 10);
-	return Number.isNaN(parsed) || parsed < 0 ? null : parsed;
-}
-
-/** The chosen filters in a few words, for when the controls are folded away. */
-function describeFilters(filters: FilterState): string {
-	const { colors, cardTypes, format, maxCmc } = normalizeFilters(filters);
-	return [
-		...colors.map((color) => COLOR_NAMES[color]),
-		...cardTypes,
-		maxCmc !== null && `Cost up to ${maxCmc}`,
-		format && FORMAT_NAMES[format],
-	]
-		.filter(Boolean)
-		.join(', ');
-}
+import type { CardType, Format } from '../types/generated';
+import { MANA_ICONS } from './ManaText';
 
 interface CardTypeMenuProps {
 	cardTypes: CardType[];
@@ -110,7 +79,7 @@ function CardTypeMenu({ cardTypes, onChange }: CardTypeMenuProps) {
 	);
 }
 
-/** The search filters in a row, shown wherever there is a search box. */
+/** The search filters in a row, under the landing page's search box. */
 export default function FilterBar() {
 	const { filters, updateFilters } = useSearchContext();
 	const [isOpen, setIsOpen] = useState(false);
