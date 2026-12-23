@@ -1,6 +1,6 @@
 # Test searches
 
-`searches.json` holds 40 searches with hand-labelled cards. They decide which model scores
+`searches.json` holds 41 searches with hand-labelled cards. They decide which model scores
 cards in the new search loop, and later show whether a change made results better or worse.
 
 Each search has:

@@ -376,5 +376,15 @@
     "helps": [],
     "neither": ["Gravecrawler", "Diregraf Ghoul", "Gray Merchant of Asphodel"],
     "better": []
+  },
+  {
+    "id": "sacrifice-a-creature-for-mana",
+    "query": "Sacrifice a creature for mana",
+    "filters": {},
+    "checks": ["Does it sacrifice a creature you control?", "Does that sacrifice give you mana?"],
+    "does": ["Ashnod's Altar", "Phyrexian Altar", "Phyrexian Tower", "Culling the Weak", "Burnt Offering", "Thermopod"],
+    "helps": ["Pitiless Plunderer"],
+    "neither": ["Razaketh, the Foulblooded", "Viscera Seer", "Altar of Dementia", "Blood Artist"],
+    "better": [["Ashnod's Altar", "Thermopod"], ["Phyrexian Altar", "Thermopod"]]
   }
 ]
