@@ -1,8 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
-import type { FilterState } from '../types/generated';
 import type { ResultCardItem } from '../types/results';
 import CardPreview from './CardPreview';
-import FilterRail from './FilterRail';
 import ResultsTable, { type ResultSort, sortCards } from './ResultsTable';
 
 const TYPE_PLURALS: Record<string, string> = { Sorcery: 'Sorceries' };
@@ -34,8 +32,6 @@ function TypeMix({ types }: { types: Record<string, number> }) {
 }
 
 interface ResultsWorkspaceProps {
-	filters: FilterState;
-	onFiltersChange: (filters: FilterState) => void;
 	/** The cards that fit. */
 	cards: ResultCardItem[];
 	typeBreakdown?: Record<string, number>;
@@ -47,10 +43,8 @@ interface ResultsWorkspaceProps {
 	footer?: ReactNode;
 }
 
-/** Filters, the table of cards, and the chosen card, side by side. */
+/** The table of cards and the chosen card, side by side. */
 export default function ResultsWorkspace({
-	filters,
-	onFiltersChange,
 	cards,
 	typeBreakdown = {},
 	isSettled,
@@ -89,7 +83,6 @@ export default function ResultsWorkspace({
 
 	return (
 		<div className={cards.length > 0 ? 'workspace' : 'workspace workspace-wide'}>
-			<FilterRail filters={filters} onChange={onFiltersChange} />
 			<main className="workspace-main">
 				{children}
 				{cards.length > 0 && (

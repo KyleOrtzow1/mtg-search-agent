@@ -1,11 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import CardPreview from '../src/components/CardPreview';
-import FilterRail from '../src/components/FilterRail';
 import ManaText from '../src/components/ManaText';
 import { hasFilters, sameFilters } from '../src/lib/filters';
 import { formatDay } from '../src/lib/format';
+import { filterDemoCards } from '../src/search/demoCards';
 import { toEvaluatedResultCard } from '../src/types/results';
 import { NO_FILTERS, makeCard } from './helpers';
 
@@ -49,31 +49,6 @@ describe('CardPreview', () => {
 	});
 });
 
-describe('FilterRail', () => {
-	it('reports each edit', async () => {
-		const onChange = vi.fn();
-		const user = userEvent.setup();
-		const filters = { ...NO_FILTERS, colors: ['B' as const], cardTypes: ['Creature' as const] };
-		const { rerender } = render(<FilterRail filters={filters} onChange={onChange} />);
-
-		await user.click(screen.getByRole('button', { name: 'Black' }));
-		expect(onChange).toHaveBeenLastCalledWith({ ...filters, colors: [] });
-		await user.click(screen.getByRole('button', { name: 'Artifact' }));
-		expect(onChange).toHaveBeenLastCalledWith({ ...filters, cardTypes: ['Creature', 'Artifact'] });
-		await user.click(screen.getByLabelText('Go by card color, not color identity'));
-		expect(onChange).toHaveBeenLastCalledWith({ ...filters, colorFilterMode: 'color' });
-		await user.type(screen.getByLabelText('Highest mana cost'), '3');
-		expect(onChange).toHaveBeenLastCalledWith({ ...filters, maxCmc: 3 });
-		await user.selectOptions(screen.getByLabelText('Format'), 'Pauper');
-		expect(onChange).toHaveBeenLastCalledWith({ ...filters, format: 'pauper' });
-		await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-		expect(onChange).toHaveBeenLastCalledWith(NO_FILTERS);
-
-		rerender(<FilterRail filters={NO_FILTERS} onChange={onChange} />);
-		expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
-	});
-});
-
 describe('helpers', () => {
 	it('compares filters by what they do', () => {
 		expect(
@@ -92,5 +67,14 @@ describe('helpers', () => {
 		expect(day(2026, 11, 20, 12)).toBe('Sunday');
 		expect(day(2026, 10, 2, 12)).toBe('November 2');
 		expect(day(2025, 10, 2, 12)).toBe('November 2, 2025');
+	});
+
+	it('keeps the sample cards that pass the filters', () => {
+		const all = ['phyrexian', 'seer', 'yahenni'] as const;
+		const kept = (filters: object) => filterDemoCards([...all], { ...NO_FILTERS, ...filters });
+		expect(kept({})).toEqual([...all]);
+		expect(kept({ colors: ['R'] })).toEqual(['phyrexian']);
+		expect(kept({ colors: ['B'], cardTypes: ['Creature'] })).toEqual(['seer', 'yahenni']);
+		expect(kept({ maxCmc: 1 })).toEqual(['seer']);
 	});
 });

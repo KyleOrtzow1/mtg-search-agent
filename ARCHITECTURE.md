@@ -113,12 +113,15 @@ mtg-search-agent/
 │       ├── search/
 │       │   ├── SearchProvider.tsx  # Query, filters and running search, kept across pages
 │       │   ├── constants.ts
+│       │   ├── focusSearchBox.ts
 │       │   └── demoCards.ts        # The 12 landing page cards
 │       │
 │       ├── components/
 │       │   ├── AppShell.tsx         # Header, search box, page frame
-│       │   ├── ResultsWorkspace.tsx # Filters, table and chosen card side by side
-│       │   ├── FilterRail.tsx       # Colors, card types, mana cost, format
+│       │   ├── ResultsWorkspace.tsx # Table and chosen card side by side
+│       │   ├── FilterBar.tsx        # Colors, card types, mana cost, format
+│       │   ├── RecentSearches.tsx   # Links to the latest searches
+│       │   ├── ExampleSearches.tsx  # Searches to try
 │       │   ├── ResultsTable.tsx     # Sortable table of cards that fit
 │       │   ├── CardPreview.tsx      # The chosen card
 │       │   ├── LeftOutCards.tsx     # Cards read but judged not to fit
@@ -702,11 +705,12 @@ Search initiation happens over WebSocket, not REST.
 
 ### Key Components
 
-- **LandingPage**: Open to everyone. Large search box beside 12 sample cards that light up when they match what is typed. Signed-in users see their recent searches.
+- **LandingPage**: Open to everyone. Large search box beside 12 sample cards that light up when they match what is typed and filtered. Signed-in users skip it and get the search page.
+- **AppShell**: On every other page, the search box and `FilterBar` stay at the top. The site name opens an empty search page.
 - **SignInPrompt**: Pop-up that asks for Google sign-in, then carries on with what the visitor was doing.
-- **SearchPage**: The running or latest search, shown in a `ResultsWorkspace`.
-- **ResultsWorkspace**: Filters on the left, a sortable table of cards that fit (score, name, cost, why it fits) in the middle, the chosen card on the right. Picked cards can be copied as a deck list. Shared by live and past searches.
-- **FilterRail**: Color, card type, mana cost and format. Edits are saved to user preferences and apply to the next search.
+- **SearchPage**: The running or latest search, shown in a `ResultsWorkspace`. Before a search, it lists recent and example searches.
+- **ResultsWorkspace**: A sortable table of cards that fit (score, name, cost, why it fits), with the chosen card on the right. Picked cards can be copied as a deck list. Shared by live and past searches.
+- **FilterBar**: Color, card type, mana cost and format in a row under the search box, folded behind a button on phones. Edits are saved to user preferences and apply to the next search.
 - **SearchLog**: Closed drop-down listing the Scryfall queries of a live search. Past searches do not store their queries.
 - **HistoryPage / PastSearchPage**: List of finished searches, and the saved cards of one of them.
 

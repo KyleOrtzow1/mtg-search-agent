@@ -1,6 +1,7 @@
 import {
 	type ReactNode,
 	createContext,
+	startTransition,
 	useCallback,
 	useContext,
 	useEffect,
@@ -55,6 +56,8 @@ interface SignInRequest {
 
 interface SignInPromptValue {
 	askToSignIn: (reason: SignInReason, onDismiss?: () => void) => void;
+	/** From asking until the user has signed in and been taken where they were going. */
+	isAsking: boolean;
 }
 
 const SignInPromptContext = createContext<SignInPromptValue | null>(null);
@@ -152,14 +155,20 @@ export function SignInPromptProvider({ children }: { children: ReactNode }) {
 
 	useEffect(() => {
 		if (!user || !request) return;
-		setRequest(null);
-		// Carry on to the page the user was trying to open.
-		if (request.reason === 'history' || request.reason === 'settings') {
-			navigate(`/${request.reason}`);
-		}
+		// One transition, so no page renders between the request ending and the next page opening.
+		startTransition(() => {
+			setRequest(null);
+			// Carry on to the page the user was trying to open.
+			if (request.reason === 'history' || request.reason === 'settings') {
+				navigate(`/${request.reason}`);
+			}
+		});
 	}, [user, request, navigate]);
 
-	const value = useMemo(() => ({ askToSignIn }), [askToSignIn]);
+	const value = useMemo(
+		() => ({ askToSignIn, isAsking: request !== null }),
+		[askToSignIn, request]
+	);
 
 	return (
 		<SignInPromptContext.Provider value={value}>

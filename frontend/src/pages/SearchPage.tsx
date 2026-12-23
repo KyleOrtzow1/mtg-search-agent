@@ -1,23 +1,18 @@
 import { useEffect } from 'react';
 import { useAuth } from '../auth/AuthProvider';
+import ExampleSearches from '../components/ExampleSearches';
 import LeftOutCards from '../components/LeftOutCards';
+import RecentSearches from '../components/RecentSearches';
 import ResultsWorkspace from '../components/ResultsWorkspace';
 import SearchLog from '../components/SearchLog';
 import { NO_FILTERS, hasFilters, sameFilters } from '../lib/filters';
 import { countOf } from '../lib/format';
 import { useSearchContext } from '../search/SearchProvider';
-import { SEARCH_BOX_ID } from '../search/constants';
-
-function focusSearchBox() {
-	const box = document.getElementById(SEARCH_BOX_ID);
-	if (!(box instanceof HTMLInputElement)) return;
-	box.focus();
-	box.select();
-}
+import { focusSearchBox } from '../search/focusSearchBox';
 
 export default function SearchPage() {
 	const { user, isRestoringSession } = useAuth();
-	const { search, isSearching, query, setQuery, filters, updateFilters, runSearch, stopSearch } =
+	const { search, isSearching, query, setQuery, filters, runSearch, stopSearch } =
 		useSearchContext();
 	const { status, submittedQuery, submittedFilters, evalProgress, phase } = search;
 
@@ -49,13 +44,11 @@ export default function SearchPage() {
 	return (
 		<ResultsWorkspace
 			cards={fitting}
-			filters={filters}
 			footer={!isSearching && fitting.length > 0 && <LeftOutCards cards={leftOut} />}
 			isSettled={!isSearching}
 			// A new search starts with nothing picked.
 			key={search.searchId}
 			typeBreakdown={search.stats?.type_breakdown}
-			onFiltersChange={updateFilters}
 		>
 			<h1 className="sr-only">Search results</h1>
 			<SearchLog
@@ -78,6 +71,8 @@ export default function SearchPage() {
 					<section className="message">
 						<h2>Describe the card you want</h2>
 						<p>Type what it should do in the box above. The filters narrow what gets searched.</p>
+						{user && <RecentSearches />}
+						<ExampleSearches onChoose={focusSearchBox} />
 					</section>
 				))}
 

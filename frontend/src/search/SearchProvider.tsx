@@ -39,6 +39,12 @@ function useSearchControls() {
 		[isSearching, updateFilters]
 	);
 
+	/** Clears the last search for a new one. The filters stay as they are. */
+	const startOver = useCallback(() => {
+		reset();
+		setQuery('');
+	}, [reset]);
+
 	useEffect(() => {
 		if (!requested || isRestoringSession) return;
 		if (!user) {
@@ -84,12 +90,14 @@ function useSearchControls() {
 		search,
 		isSearching,
 		isLeavingLanding,
+		isStartingSearch: requested !== null || isLeavingLanding,
 		query,
 		setQuery,
 		filters,
 		updateFilters,
 		showFilters,
 		runSearch,
+		startOver,
 		stopSearch: cancel,
 	};
 }

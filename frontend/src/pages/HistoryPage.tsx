@@ -91,7 +91,7 @@ export default function HistoryPage() {
 			{!isLoading && !hasFailed && sessions.length === 0 && (
 				<>
 					<p className="muted">Searches you finish are kept here.</p>
-					<Link className="button" to="/">
+					<Link className="button" to="/search">
 						Start a search
 					</Link>
 				</>

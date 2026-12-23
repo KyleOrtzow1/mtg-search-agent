@@ -1,10 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { apiClient } from '../api/client';
-import { useAuth } from '../auth/AuthProvider';
+import ExampleSearches from '../components/ExampleSearches';
+import FilterBar from '../components/FilterBar';
 import TextCard from '../components/TextCard';
 import { cx } from '../lib/cx';
-import { countOf, formatDay } from '../lib/format';
+import { countOf } from '../lib/format';
 import { useSearchContext } from '../search/SearchProvider';
 import { SEARCH_MAX_LENGTH } from '../search/constants';
 import {
@@ -12,10 +11,9 @@ import {
 	DEMO_COLUMNS,
 	DEMO_SEARCHES,
 	type DemoCardId,
+	filterDemoCards,
 	matchDemoCards,
 } from '../search/demoCards';
-import type { SearchSessionSummary } from '../types/generated';
-import type { PaginatedResponse } from '../types/utils';
 
 const EXAMPLE_MS = 3800;
 const DEMO_COUNT = Object.keys(DEMO_CARDS).length;
@@ -38,49 +36,19 @@ function CardWall({ fits }: { fits: DemoCardId[] }) {
 	);
 }
 
-function RecentSearches() {
-	const [recent, setRecent] = useState<SearchSessionSummary[]>([]);
-
-	useEffect(() => {
-		let isCancelled = false;
-		apiClient
-			.get<PaginatedResponse<SearchSessionSummary>>('/api/search/history?limit=3&offset=0')
-			.then((page) => {
-				if (!isCancelled) setRecent(page.items);
-			})
-			.catch(() => {
-				// A shortcut to History, which shows its own error.
-			});
-		return () => {
-			isCancelled = true;
-		};
-	}, []);
-
-	if (recent.length === 0) return null;
-	return (
-		<section className="landing-list">
-			<h2>Your recent searches</h2>
-			<ul>
-				{recent.map((session) => (
-					<li key={session.id}>
-						<Link to={`/history/${session.id}`}>
-							{session.query_text}
-							<span>{formatDay(session.created_at)}</span>
-						</Link>
-					</li>
-				))}
-			</ul>
-		</section>
-	);
-}
-
 export default function LandingPage() {
-	const { user, isRestoringSession } = useAuth();
-	const { query, setQuery, runSearch, isLeavingLanding } = useSearchContext();
+	const { query, setQuery, filters, runSearch, isLeavingLanding } = useSearchContext();
 	const [exampleIndex, setExampleIndex] = useState(0);
 	const example = DEMO_SEARCHES[exampleIndex] ?? DEMO_SEARCHES[0];
 	const isTyping = query.trim() !== '';
-	const fits = isTyping ? matchDemoCards(query) : example.fits;
+	const fits = filterDemoCards(isTyping ? matchDemoCards(query) : example.fits, filters);
+
+	let countLine = `None of these ${DEMO_COUNT} fit, but a search covers every card`;
+	// The sample cards don't know which formats they are legal in.
+	if (filters.format) countLine = 'A search covers every card in the format';
+	else if (fits.length > 0) {
+		countLine = `${fits.length} of these ${countOf(DEMO_COUNT, 'card')} ${fits.length === 1 ? 'fits' : 'fit'}`;
+	}
 
 	useEffect(() => {
 		if (isTyping || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -117,29 +85,9 @@ export default function LandingPage() {
 					/>
 					<button type="submit">Search</button>
 				</form>
-				<p className="landing-count">
-					{fits.length > 0
-						? `${fits.length} of these ${countOf(DEMO_COUNT, 'card')} ${fits.length === 1 ? 'fits' : 'fit'}`
-						: `None of these ${DEMO_COUNT} fit, but a search covers every card`}
-				</p>
-				{user ? (
-					<RecentSearches />
-				) : (
-					!isRestoringSession && (
-						<section className="landing-list">
-							<h2>Try one</h2>
-							<ul>
-								{DEMO_SEARCHES.slice(0, 4).map(({ text }) => (
-									<li key={text}>
-										<button type="button" onClick={() => setQuery(text)}>
-											{text}
-										</button>
-									</li>
-								))}
-							</ul>
-						</section>
-					)
-				)}
+				<FilterBar />
+				<p className="landing-count">{countLine}</p>
+				<ExampleSearches />
 			</div>
 		</main>
 	);

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSearchWebSocket } from '../src/api/websocket';
@@ -322,7 +322,31 @@ describe('landing page', () => {
 		).toBeInTheDocument();
 	});
 
-	it('links a signed-in user to their recent searches', async () => {
+	it('searches with filters set on the landing page', async () => {
+		const socket = installSocket();
+		installGoogle();
+		renderApp('/');
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Red' }));
+		expect(screen.getByText('2 of these 12 cards fit')).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Any card type' }));
+		await user.click(screen.getByLabelText('Creature'));
+		expect(screen.getByText(/None of these 12 fit/)).toBeInTheDocument();
+		await user.selectOptions(screen.getByLabelText('Format'), 'Pauper');
+		expect(screen.getByText('A search covers every card in the format')).toBeInTheDocument();
+
+		await searchFromLanding('goats');
+		await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+		await waitFor(() =>
+			expect(socket.send).toHaveBeenCalledWith({
+				type: 'start_search',
+				query: 'goats',
+				filters: { ...NO_FILTERS, colors: ['R'], cardTypes: ['Creature'], format: 'pauper' },
+			})
+		);
+	});
+
+	it('is skipped by signed-in users, who get the search page', async () => {
 		renderApp(
 			'/',
 			fakeApi({
@@ -334,6 +358,71 @@ describe('landing page', () => {
 			'href',
 			'/history/a'
 		);
-		expect(screen.queryByText('Try one')).not.toBeInTheDocument();
+		expect(window.location.pathname).toBe('/search');
+		await userEvent
+			.setup()
+			.click(screen.getByRole('button', { name: 'Sacrifice a creature for mana' }));
+		expect(screen.getByLabelText('Describe the card')).toHaveValue('Sacrifice a creature for mana');
+	});
+});
+
+describe('the top of the page', () => {
+	afterEach(() => {
+		// Unmount first, so that late requests never reach the real fetch.
+		cleanup();
+		vi.unstubAllGlobals();
+	});
+
+	it.each(['/search', '/history', '/settings'])('has search and filters on %s', async (path) => {
+		renderApp(path, fakeApi({ signedIn: true }));
+		expect(await screen.findByLabelText('Describe the card')).toBeInTheDocument();
+		expect(screen.getByRole('region', { name: 'Filters' })).toBeInTheDocument();
+	});
+
+	it('opens an empty search page from the site name', async () => {
+		const socket = installSocket();
+		renderApp('/search', fakeApi({ signedIn: true }));
+		const user = await searchFromLanding('outlets');
+		await waitFor(() => expect(socket.send).toHaveBeenCalled());
+		socket.emit(...firstRound());
+
+		// A running search is kept.
+		await user.click(screen.getByRole('link', { name: 'Oracle Search' }));
+		expect(shownNames()).toHaveLength(2);
+
+		socket.emit(...FINISHED);
+		await user.click(screen.getByRole('link', { name: 'Oracle Search' }));
+		expect(window.location.pathname).toBe('/search');
+		expect(screen.getByRole('heading', { name: 'Describe the card you want' })).toBeInTheDocument();
+		expect(screen.getByLabelText('Describe the card')).toHaveValue('');
+		expect(screen.getByLabelText('Describe the card')).toHaveFocus();
+	});
+
+	it('edits every filter, and clears them', async () => {
+		const { api } = renderApp('/search', fakeApi({ signedIn: true }));
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Black' }));
+		await user.selectOptions(screen.getByLabelText('Match colors by'), 'By card color');
+		await user.click(screen.getByRole('button', { name: 'Any card type' }));
+		await user.click(screen.getByLabelText('Creature'));
+		await user.click(screen.getByLabelText('Artifact'));
+		expect(screen.getByText(/all of these at once/)).toBeInTheDocument();
+		await user.keyboard('{Escape}');
+		expect(screen.getByRole('button', { name: 'Creature + Artifact' })).toHaveFocus();
+		expect(screen.queryByLabelText('Creature')).not.toBeInTheDocument();
+		await user.type(screen.getByLabelText('Highest mana cost'), '3');
+		expect(
+			screen.getByRole('button', { name: /Black, Creature, Artifact, Cost up to 3/ })
+		).toBeInTheDocument();
+
+		await waitFor(() =>
+			expect(api).toHaveBeenCalledWith(
+				expect.stringContaining('/api/preferences'),
+				expect.objectContaining({ method: 'PUT' })
+			)
+		);
+		await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+		expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+		expect(screen.getByLabelText('Highest mana cost')).toHaveValue(null);
 	});
 });

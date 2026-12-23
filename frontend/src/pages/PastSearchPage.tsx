@@ -38,7 +38,7 @@ interface PastSearch {
 }
 
 function PastSearchView({ sessionId }: { sessionId: string }) {
-	const { filters, updateFilters, showFilters, setQuery, runSearch } = useSearchContext();
+	const { showFilters, setQuery, runSearch } = useSearchContext();
 	const [past, setPast] = useState<PastSearch | null>(null);
 	const [stats, setStats] = useState<EvalStats | null>(null);
 	const [leftOut, setLeftOut] = useState<ResultCardItem[]>([]);
@@ -101,7 +101,6 @@ function PastSearchView({ sessionId }: { sessionId: string }) {
 	return (
 		<ResultsWorkspace
 			cards={cards}
-			filters={filters}
 			footer={
 				past && (
 					<LeftOutCards
@@ -113,7 +112,6 @@ function PastSearchView({ sessionId }: { sessionId: string }) {
 			}
 			isSettled
 			typeBreakdown={stats?.type_breakdown}
-			onFiltersChange={updateFilters}
 		>
 			<h1 className="sr-only">
 				{session ? `Saved search: ${session.query_text}` : 'Saved search'}

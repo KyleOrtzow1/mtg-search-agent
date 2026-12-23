@@ -11,6 +11,8 @@ import village from '../assets/cards/village.svg';
 import woe from '../assets/cards/woe.svg';
 import yahenni from '../assets/cards/yahenni.svg';
 import type { TextCardProps } from '../components/TextCard';
+import { normalizeFilters } from '../lib/filters';
+import type { FilterState } from '../types/generated';
 
 /** Twelve real cards, with drawn stand-in art, that the landing page searches as you type. */
 export const DEMO_CARDS = {
@@ -166,4 +168,23 @@ export function matchDemoCards(typed: string): DemoCardId[] {
 	});
 	const best = Math.max(...scores.map((score) => score.hits));
 	return best === 0 ? [] : scores.filter((score) => score.hits === best).map((score) => score.id);
+}
+
+function manaValue(cost: string): number {
+	return [...cost.matchAll(/\{(\w)\}/g)].reduce(
+		(sum, [, symbol]) => sum + (Number(symbol) || 1),
+		0
+	);
+}
+
+/** Keeps the demo cards that pass the filters. Format is ignored. */
+export function filterDemoCards(ids: DemoCardId[], filters: FilterState): DemoCardId[] {
+	const { colors, cardTypes, maxCmc } = normalizeFilters(filters);
+	return ids.filter((id) => {
+		const card: TextCardProps = DEMO_CARDS[id];
+		// As in a real search, colorless cards fit any choice of colors.
+		if (colors.length > 0 && card.frame === 'black' && !colors.includes('B')) return false;
+		if (maxCmc !== null && manaValue(card.cost ?? '') > maxCmc) return false;
+		return cardTypes.every((type) => card.type.includes(type));
+	});
 }

@@ -2,8 +2,11 @@ import { type FormEvent, type MouseEvent, useMemo } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { type SignInReason, useSignInPrompt } from '../auth/SignInPrompt';
+import { cx } from '../lib/cx';
 import { useSearchContext } from '../search/SearchProvider';
 import { SEARCH_BOX_ID, SEARCH_MAX_LENGTH } from '../search/constants';
+import { focusSearchBox } from '../search/focusSearchBox';
+import FilterBar from './FilterBar';
 
 function HeaderSearch() {
 	const { query, setQuery, runSearch, isSearching } = useSearchContext();
@@ -35,6 +38,7 @@ function HeaderSearch() {
 				autoComplete="off"
 				id={SEARCH_BOX_ID}
 				maxLength={SEARCH_MAX_LENGTH}
+				placeholder="Describe the card"
 				type="text"
 				value={query}
 				onChange={(event) => setQuery(event.target.value)}
@@ -50,7 +54,8 @@ export default function AppShell() {
 	const { user, isRestoringSession } = useAuth();
 	const { askToSignIn } = useSignInPrompt();
 	const { pathname } = useLocation();
-	const showSearch = pathname === '/search' || pathname.startsWith('/history/');
+	const { isSearching, startOver } = useSearchContext();
+	const isLanding = pathname === '/';
 	const isSignedOut = !user && !isRestoringSession;
 
 	const guard = useMemo(
@@ -62,13 +67,20 @@ export default function AppShell() {
 		[isSignedOut, askToSignIn]
 	);
 
+	/** The site's name opens an empty search page, or the search that is still running. */
+	function openSearch() {
+		if (isSearching) return;
+		startOver();
+		focusSearchBox();
+	}
+
 	return (
 		<div className="app">
-			<header className="site-header">
-				<Link className="site-name" to="/">
+			<header className={cx('site-header', isLanding && 'is-landing')}>
+				<Link className="site-name" to="/search" onClick={openSearch}>
 					Oracle Search
 				</Link>
-				{showSearch ? <HeaderSearch /> : <div className="header-gap" />}
+				{!isLanding && <HeaderSearch />}
 				<nav aria-label="Main">
 					<NavLink to="/history" onClick={guard('history')}>
 						History
@@ -82,6 +94,7 @@ export default function AppShell() {
 						</button>
 					)}
 				</nav>
+				{!isLanding && <FilterBar />}
 			</header>
 			<Outlet />
 		</div>
