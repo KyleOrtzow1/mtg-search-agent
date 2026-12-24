@@ -292,6 +292,7 @@ class SearchWriter:
             timeout_seconds=settings.writer_timeout_seconds,
             max_retries=settings.model_max_retries,
             backoff_seconds=settings.model_retry_backoff_seconds,
+            backup_after_seconds=settings.writer_backup_after_seconds,
         )
         try:
             self._count(body.get("usage") or {}, str(body.get("provider")), start)

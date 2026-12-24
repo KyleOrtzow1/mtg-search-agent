@@ -79,7 +79,7 @@ class FakeJudge:
         return _ok({name: self._answer(q) for name, q in body["questions"].items()})
 
     def _answer(self, question: dict[str, Any]) -> dict[str, Any]:
-        names = re.findall(r"Card \d+ \((.+?)\)", question["instructions"])
+        names = re.findall(r"Card \d+ \((.+?)\)", json.dumps(question))
         if question["type"] == "noul":
             return {"type": "noul", "noul": 0.7}
         if len(names) == 2:

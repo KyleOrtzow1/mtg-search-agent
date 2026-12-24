@@ -114,7 +114,7 @@ class FakeModels:
     def _decide(self, questions: dict[str, Any]) -> httpx.Response:
         if not self.judge_works:
             return httpx.Response(400)
-        answers = {k: self._answer(k, q["instructions"]) for k, q in questions.items()}
+        answers = {k: self._answer(k, json.dumps(q)) for k, q in questions.items()}
         return httpx.Response(
             200, json={"answers": answers, "usage": {"input_tokens": 100, "cost": 0.01}}
         )
@@ -274,9 +274,10 @@ async def test_costs_are_recorded_per_round() -> None:
     index = _index(["Good1", "Good2"], "")
     search, _ = _search(models, index, _settings(card_search_max_rounds=2))
     await search.run("q", FilterState())
-    writing, judging = search.loop_usages[0].stages
+    writing, judging, rating = search.loop_usages[0].stages
     assert (writing.call_count, writing.cost_usd) == (2, pytest.approx(0.002))
-    assert (judging.call_count, judging.cost_usd) == (2, pytest.approx(0.02))
+    assert (judging.call_count, judging.cost_usd) == (1, pytest.approx(0.01))
+    assert (rating.call_count, rating.cost_usd) == (1, pytest.approx(0.01))
     assert len(search.loop_usages) == 2
 
 

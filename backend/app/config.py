@@ -66,10 +66,13 @@ class Settings(BaseSettings):
     # model and embeddings, which only run on OpenRouter. fal works for scripts/compare_scorers.py.
     decision_provider: Literal["openrouter", "fal"] = "openrouter"
     decision_api_key: str = ""
-    decision_model: str = "google/gemini-decision-2"
+    # Judges whether each card fits. Most cards don't, so this one has to be cheap.
+    decision_model: str = "typesafe/jev-1.16"
     # Rates the cards that fit and puts the best ones in order. Empty means decision_model.
-    ranking_model: str = ""
+    ranking_model: str = "google/gemini-decision-2"
     decision_timeout_seconds: float = Field(default=20.0, gt=0)
+    # Send a second copy of a request that takes this long, and use whichever answers first.
+    decision_backup_after_seconds: float = Field(default=3.0, gt=0)
     decision_cards_per_call: int = Field(default=20, ge=1)
     decision_max_questions_per_call: int = Field(default=400, ge=1)
     decision_max_concurrency: int = Field(default=20, ge=1)
@@ -92,6 +95,7 @@ class Settings(BaseSettings):
     writer_max_input_price: float = Field(default=0.10, gt=0)  # USD per million tokens
     writer_max_output_price: float = Field(default=0.50, gt=0)
     writer_timeout_seconds: float = Field(default=45.0, gt=0)
+    writer_backup_after_seconds: float = Field(default=5.0, gt=0)
 
     # Our own copy of the cards
     card_data_dir: str = "data/cards"
@@ -106,6 +110,8 @@ class Settings(BaseSettings):
     card_search_max_rounds: int = Field(default=10, ge=1)
     # A search always hears back from the writing model this often before it may stop.
     card_search_min_rethinks: int = Field(default=1, ge=0)
+    # Smaller rounds save little and lose good cards. Replaying 21 real searches with half as many
+    # cards per round lost 4% of the top 20 and 9% of the top 40.
     card_search_planned_cards: int = Field(default=400, ge=1)  # When there are new ideas
     card_search_round_cards: int = Field(default=200, ge=1)
     # If the filters leave this many cards or fewer, judge them all instead of searching.

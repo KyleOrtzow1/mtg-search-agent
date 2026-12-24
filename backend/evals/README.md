@@ -37,7 +37,7 @@ This only tests judging cards that were already found.
 ```bash
 uv run python scripts/try_card_search.py --query "free sacrifice outlets"
 uv run python scripts/try_card_search.py --limit 5
-uv run python scripts/try_card_search.py --models google/gemini-decision-2 typesafe/jev-1.16
+uv run python scripts/try_card_search.py --models typesafe/jev-1.16+google/gemini-decision-2 google/gemini-decision-2
 ```
 
 Without `--query` it runs the test searches and reports how many labelled cards each one found.

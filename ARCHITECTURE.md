@@ -216,13 +216,15 @@ If the filters leave 1,500 cards or fewer, all of them are judged and there is n
 
 | Job | Model | Code |
 |---|---|---|
-| Judge, rate and rank cards | `google/gemini-decision-2` | `scorer.py`, `decision_client.py` |
+| Judge which cards fit | `typesafe/jev-1.16` | `scorer.py`, `decision_client.py` |
+| Rate and rank the cards that fit | `google/gemini-decision-2` | `scorer.py`, `decision_client.py` |
 | Plan, rethink, write reasons | `deepseek/deepseek-v4.1-flash-1214` | `writer.py` |
 | Match by meaning | `openai/text-embedding-3-small` | `embeddings.py` |
 
 One OpenRouter key, `DECISION_API_KEY`, pays for all of them.
 
 - `score_cards` labels each card. Cards it can't judge are returned separately, never dropped silently.
+- `model_api.py` sends a second copy of a request that is slow to answer (3 s for judging, 5 s for writing) and uses whichever finishes first.
 - `rank_finalists` compares the best cards side by side. Fit decides which cards belong, and quality for the job decides their order.
 - `RANKING_DOES_BEFORE_HELPS=false` lets a great helper beat a weak card that does the job.
 

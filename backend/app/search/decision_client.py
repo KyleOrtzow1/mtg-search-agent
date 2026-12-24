@@ -116,6 +116,7 @@ class DecisionClient:
                 timeout_seconds=self._settings.decision_timeout_seconds,
                 max_retries=self._settings.model_max_retries,
                 backoff_seconds=self._settings.model_retry_backoff_seconds,
+                backup_after_seconds=self._settings.decision_backup_after_seconds,
             )
         except ModelAPIError as exc:
             raise DecisionError(f"Decision request failed: {exc}") from exc

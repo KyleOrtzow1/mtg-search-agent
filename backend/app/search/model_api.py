@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -27,6 +28,31 @@ def _retry_delay(response: httpx.Response | None, attempt: int, backoff_seconds:
     return min(delay, _MAX_RETRY_DELAY_SECONDS)
 
 
+async def _send_with_backup(
+    send: Callable[[], Awaitable[httpx.Response]], backup_after_seconds: float
+) -> httpx.Response:
+    """Send again if the reply is slow, and return the first good one.
+
+    A few requests land on a host that stalls, and the whole search would wait for them. The
+    slower copy is dropped, and what it cost isn't counted.
+    """
+    tasks = [asyncio.ensure_future(send())]
+    try:
+        await asyncio.wait(tasks, timeout=backup_after_seconds)
+        if not tasks[0].done():
+            tasks.append(asyncio.ensure_future(send()))
+        waiting = set(tasks)
+        while waiting:
+            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                if task.exception() is None and task.result().is_success:
+                    return task.result()
+        return await tasks[0]
+    finally:
+        for task in tasks:
+            task.cancel()
+
+
 async def post_json(
     http: httpx.AsyncClient,
     url: str,
@@ -36,13 +62,22 @@ async def post_json(
     timeout_seconds: float,
     max_retries: int,
     backoff_seconds: float,
+    backup_after_seconds: float | None = None,
 ) -> Any:  # noqa: ANN401 - whatever JSON the provider sends
     """Return the decoded reply. Retries rate limits, server errors and network errors."""
+
+    async def _send() -> httpx.Response:
+        return await http.post(url, json=payload, headers=headers, timeout=timeout_seconds)
+
     max_attempts = max_retries + 1
     for attempt in range(1, max_attempts + 1):
         response: httpx.Response | None = None
         try:
-            response = await http.post(url, json=payload, headers=headers, timeout=timeout_seconds)
+            response = await (
+                _send()
+                if backup_after_seconds is None
+                else _send_with_backup(_send, backup_after_seconds)
+            )
             error = f"HTTP {response.status_code}: {response.text[:_MAX_ERROR_CHARS]}"
         except httpx.TransportError as exc:
             error = f"{type(exc).__name__}: {exc}"
