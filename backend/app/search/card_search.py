@@ -59,6 +59,7 @@ class Judgment:
     position: int  # In the card index
     score: CardScore
     quality: float  # 0 to 1, how good it is at the job. 0 if it doesn't fit.
+    round_number: int = 0
 
     @property
     def fits(self) -> bool:
@@ -69,8 +70,9 @@ class Judgment:
         """The 1 to 10 score shown on the site. Cards that only help stay in the lower half."""
         if not self.fits:
             return 1
+        # A card the model wasn't sure about can't score as high as a clear fit.
         if self.score.fit is Fit.does:
-            return round(6 + 4 * self.quality)
+            return round(6 + 4 * self.quality * self.score.fit_score)
         return round(2 + 3 * self.quality)
 
     def to_result(self, points: int | None = None, reason: str | None = None) -> CardResult:
@@ -99,6 +101,7 @@ def order_judgments(judgments: list[Judgment], does_before_helps: bool) -> list[
 class CardSearch:
     index: CardIndex
     judge: DecisionClient
+    ranker: DecisionClient  # Rates the cards that fit and orders the best ones
     writer: SearchWriter
     settings: Settings
     emit: Callable[[ServerMessage], Awaitable[None]]
@@ -115,7 +118,7 @@ class CardSearch:
         self._angles: list[Angle] = []
         self._earlier: Scores = np.zeros(len(self.index), np.float32)  # Every angle so far, merged
         self._writing: asyncio.Task[list[Angle]] | None = None
-        self._judge_usage = DecisionUsage()
+        self._spent: dict[str, DecisionUsage] = {}  # By decision model, for this round
         self._judge_limit = asyncio.Semaphore(self.settings.decision_max_concurrency)
 
     async def run(self, user_query: str, filters: FilterState) -> list[CardResult]:
@@ -372,21 +375,28 @@ class CardSearch:
         cards: dict[str, int] = {self.index.cards[i].id: i for i in batch}
         found: list[Card] = [self.index.cards[i] for i in batch]
         scored = await score_cards(user_query, found, [], self.judge, self.settings)
-        self._judge_usage += scored.usage
+        self._spend(self.judge, scored.usage)
 
         fitting = [s for s in scored.scores if s.fit is not Fit.neither]
         qualities = [0.5] * len(fitting)
         if fitting:
             try:
-                qualities, usage = await rate_quality(user_query, fitting, self.judge)
-                self._judge_usage += usage
+                qualities, usage = await rate_quality(user_query, fitting, self.ranker)
+                self._spend(self.ranker, usage)
             except DecisionError as exc:
                 logger.warning("Could not rate %d cards: %s", len(fitting), exc)
         quality = {s.card.id: q for s, q in zip(fitting, qualities, strict=True)}
-        return [Judgment(cards[s.card.id], s, quality.get(s.card.id, 0.0)) for s in scored.scores]
+        return [
+            Judgment(cards[s.card.id], s, quality.get(s.card.id, 0.0), self.rounds_completed + 1)
+            for s in scored.scores
+        ]
+
+    @property
+    def judgments(self) -> list[Judgment]:
+        return list(self._judged.values())
 
     def _ordered(self) -> list[Judgment]:
-        return order_judgments(list(self._judged.values()), self.settings.ranking_does_before_helps)
+        return order_judgments(self.judgments, self.settings.ranking_does_before_helps)
 
     def _top_positions(self) -> set[int]:
         return {j.position for j in self._ordered()[: self.settings.card_search_top_size]}
@@ -402,9 +412,9 @@ class CardSearch:
 
         with self._timed("final order"):
             ranking = await rank_finalists(
-                user_query, [j.score for j in finalists], self.judge, self.settings
+                user_query, [j.score for j in finalists], self.ranker, self.settings
             )
-        self._judge_usage += ranking.usage
+        self._spend(self.ranker, ranking.usage)
         by_id = {j.score.card.id: j for j in finalists}
         ranked = [by_id[s.card.id] for s in ranking.ranked]
         # Hand out the same points again in the final order, so the two never disagree.
@@ -443,20 +453,26 @@ class CardSearch:
 
     # --- Cost ---
 
+    def _spend(self, client: DecisionClient, usage: DecisionUsage) -> None:
+        self._spent[client.model] = self._spent.get(client.model, DecisionUsage()) + usage
+
     def _close_usage(self) -> None:
         """Record what was spent since the last call as one round."""
-        judged, self._judge_usage = self._judge_usage, DecisionUsage()
+        spent, self._spent = self._spent, {}
         stages = [
             self.writer.take_usage(),
-            StageUsage(
-                stage_name="evaluation",
-                model=self.settings.decision_model,
-                prompt_tokens=judged.input_tokens,
-                completion_tokens=0,
-                total_tokens=judged.input_tokens,
-                cached_tokens=judged.cached_tokens,
-                cost_usd=judged.cost_usd,
-                call_count=judged.call_count,
+            *(
+                StageUsage(
+                    stage_name="evaluation",
+                    model=model,
+                    prompt_tokens=used.input_tokens,
+                    completion_tokens=0,
+                    total_tokens=used.input_tokens,
+                    cached_tokens=used.cached_tokens,
+                    cost_usd=used.cost_usd,
+                    call_count=used.call_count,
+                )
+                for model, used in spent.items()
             ),
         ]
         prompt = sum(s.prompt_tokens for s in stages)

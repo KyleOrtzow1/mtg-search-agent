@@ -60,6 +60,7 @@ class Outcome:
     seconds: float
     steps: list[tuple[str, float]]
     writer_calls: list[WriterCall]
+    cards: list[tuple[str, int, float, float, float]]  # Name, round, does, helps, quality
 
 
 async def _search(
@@ -72,6 +73,7 @@ async def _search(
     search = CardSearch(
         index=index,
         judge=DecisionClient(http, settings),
+        ranker=DecisionClient(http, settings, settings.ranking_model),
         writer=SearchWriter(http, settings, list_tags(index.tag_sizes())),
         settings=settings,
         emit=_emit,
@@ -97,6 +99,10 @@ def _measure(test: TestSearch, search: CardSearch, top: list[str], seconds: floa
         seconds=seconds,
         steps=search.timings,
         writer_calls=search.writer.calls,
+        cards=[
+            (j.score.card.name, j.round_number, j.score.does, j.score.helps, j.quality)
+            for j in search.judgments
+        ],
     )
 
 
@@ -130,8 +136,13 @@ def _print_summary(model: str, tests: list[TestSearch], outcomes: list[Outcome])
 async def main() -> int:
     parser = argparse.ArgumentParser(description="Try the search of our own card copy.")
     parser.add_argument("--query", help="Run one search and print its results")
-    parser.add_argument("--models", nargs="+", help="Decision models to judge with")
+    parser.add_argument(
+        "--models",
+        nargs="+",
+        help="Decision models to judge with. JUDGE+RANKER uses the second to rate and rank",
+    )
     parser.add_argument("--limit", type=int, help="Only run the first N test searches")
+    parser.add_argument("--every", type=int, default=1, help="Only run every Nth test search")
     args = parser.parse_args()
 
     settings = get_settings()
@@ -150,7 +161,10 @@ async def main() -> int:
         print(f"{len(index)} cards ready in {time.monotonic() - start:.0f} s, {meaning} meaning")
 
         for model in args.models or [settings.decision_model]:
-            model_settings = settings.model_copy(update={"decision_model": model})
+            judge, _, ranker = model.partition("+")
+            model_settings = settings.model_copy(
+                update={"decision_model": judge, "ranking_model": ranker}
+            )
             if args.query:
                 search, top, seconds = await _search(
                     args.query, FilterState(), index, http, model_settings
@@ -161,7 +175,7 @@ async def main() -> int:
                 print(f"{model}: {len(search.results)} judged, {seconds:.1f} s, ${cost:.4f}")
                 continue
 
-            tests = load_searches()[: args.limit]
+            tests = load_searches()[:: args.every][: args.limit]
             outcomes: list[Outcome] = []
             for test in tests:
                 print(f"\n{test.query}")
@@ -171,6 +185,8 @@ async def main() -> int:
                 outcomes.append(_measure(test, search, top, seconds))
                 print("\n".join(f"  {line}" for line in top[:10]))
                 _print_times(search)
+                cost = outcomes[-1].cost_usd
+                print(f"  {outcomes[-1].judged} judged, {seconds:.1f} s, ${cost:.4f}")
                 print(f"  never looked at: {', '.join(outcomes[-1].missed) or 'none'}", flush=True)
             _print_summary(model, tests, outcomes)
             report[model] = [asdict(o) for o in outcomes]

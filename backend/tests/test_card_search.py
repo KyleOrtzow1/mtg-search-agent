@@ -154,6 +154,7 @@ def _search(
     search = CardSearch(
         index=index,
         judge=DecisionClient(http, settings),
+        ranker=DecisionClient(http, settings, settings.ranking_model),
         writer=SearchWriter(http, settings, list_tags(index.tag_sizes())),
         settings=settings,
         emit=_emit,
@@ -335,7 +336,7 @@ async def test_keeps_judging_cards_like_the_winners_while_ideas_are_written() ->
     search, _ = _search(models, index, settings)
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     search.writer.http = http
-    search.judge = DecisionClient(http, settings)
+    search.judge = search.ranker = DecisionClient(http, settings)
     top = await search.run("sacrifice", FilterState())
 
     assert len(judged_before_ideas) > 2
@@ -354,3 +355,29 @@ async def test_one_failed_focus_does_not_lose_the_other() -> None:
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     angles = await SearchWriter(http, _settings(), []).plan("q", FilterState())
     assert [a.cards for a in angles] == [["Good1"]]
+
+
+async def test_a_second_model_can_rate_and_rank() -> None:
+    models = FakeModels([[_angle(cards=["Good1", "Good2"])]])
+    settings = _settings(card_search_max_rounds=1, decision_model="cheap", ranking_model="careful")
+    asked: dict[str, set[str]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path.endswith("/decisions"):
+            kinds = {"fit" if q.endswith("_fit") else "rank" for q in body["questions"]}
+            asked.setdefault(body["model"], set()).update(kinds)
+        return models(request)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    search, _ = _search(models, _index(["Good1", "Good2"], ""), settings)
+    search.judge = DecisionClient(http, settings)
+    search.ranker = DecisionClient(http, settings, settings.ranking_model)
+    await search.run("q", FilterState())
+
+    assert asked == {"cheap": {"fit"}, "careful": {"rank"}}
+    assert {s.model for s in search.loop_usages[0].stages} == {
+        settings.writer_model,
+        "cheap",
+        "careful",
+    }

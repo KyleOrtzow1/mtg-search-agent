@@ -88,9 +88,10 @@ def _parse_answer(question: Question, raw: dict[str, Any]) -> dict[str, float] |
 
 
 class DecisionClient:
-    def __init__(self, http_client: httpx.AsyncClient, settings: Settings) -> None:
+    def __init__(self, http_client: httpx.AsyncClient, settings: Settings, model: str = "") -> None:
         self._http = http_client
         self._settings = settings
+        self.model = model or settings.decision_model
 
     async def ask(self, input_text: str, questions: list[Question]) -> DecisionResponse:
         """Ask every question about one input in a single request.
@@ -100,7 +101,7 @@ class DecisionClient:
         """
         provider = _PROVIDERS[self._settings.decision_provider]
         payload = {
-            "model": self._settings.decision_model,
+            "model": self.model,
             "state": input_text,
             "questions": {q.name: q.to_payload() for q in questions},
         }
@@ -145,7 +146,7 @@ class DecisionClient:
             raise DecisionError(f"Unreadable decision response: {exc!r}") from exc
 
         if cost_usd is None:
-            cost_usd = calculate_cost(self._settings.decision_model, input_tokens, 0, cached_tokens)
+            cost_usd = calculate_cost(self.model, input_tokens, 0, cached_tokens)
 
         return DecisionResponse(
             answers=answers,

@@ -189,6 +189,7 @@ class SearchOrchestrator:
         search = CardSearch(
             index=index,
             judge=DecisionClient(self._http, self._settings),
+            ranker=DecisionClient(self._http, self._settings, self._settings.ranking_model),
             writer=SearchWriter(self._http, self._settings, list_tags(index.tag_sizes())),
             settings=self._settings,
             emit=self._emit,

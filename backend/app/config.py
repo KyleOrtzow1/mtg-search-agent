@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     decision_provider: Literal["openrouter", "fal"] = "openrouter"
     decision_api_key: str = ""
     decision_model: str = "google/gemini-decision-2"
+    # Rates the cards that fit and puts the best ones in order. Empty means decision_model.
+    ranking_model: str = ""
     decision_timeout_seconds: float = Field(default=20.0, gt=0)
     decision_cards_per_call: int = Field(default=20, ge=1)
     decision_max_questions_per_call: int = Field(default=400, ge=1)

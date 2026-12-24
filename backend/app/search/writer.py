@@ -66,8 +66,10 @@ _REASONS_PROMPT = """\
 You explain Magic: The Gathering search results. For each card, write one plain sentence of at \
 most 22 words saying why it fits what the player asked. Use only the rules text given. Mention a \
 low mana cost or an extra benefit when that is what sets it apart. If the card only helps, say \
-how. Don't start with the card's name, don't repeat the search, and never mention price in money, \
-scores or ranks. Return one entry per card, using its number."""
+how. Every card was already checked and fits, so never say that it doesn't. If it comes with a \
+condition or a limit, just state it, such as "only while it is suspended". Don't start with the \
+card's name, don't repeat the search, and never mention price in money, scores or ranks. Return \
+one entry per card, using its number."""
 
 
 # Two short replies written at once arrive in half the time of one long one.
