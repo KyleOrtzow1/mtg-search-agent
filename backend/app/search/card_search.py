@@ -8,7 +8,9 @@ stops when a round adds nothing to the top and a spot-check of overlooked cards 
 import asyncio
 import logging
 import random
-from collections.abc import Awaitable, Callable
+import time
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -102,6 +104,8 @@ class CardSearch:
     results: dict[str, CardResult] = field(default_factory=dict)
     loop_usages: list[LoopUsage] = field(default_factory=list)
     rounds_completed: int = 0
+    # (step, seconds) in the order the steps ran.
+    timings: list[tuple[str, float]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self._judged: dict[int, Judgment] = {}
@@ -115,6 +119,19 @@ class CardSearch:
             return await self._run(user_query, filters)
         finally:
             self._close_usage()
+            logger.info(
+                "Search took %.1f s: %s",
+                sum(seconds for _, seconds in self.timings),
+                ", ".join(f"{step} {seconds:.1f}" for step, seconds in self.timings),
+            )
+
+    @contextmanager
+    def _timed(self, step: str) -> Iterator[None]:
+        start = time.monotonic()
+        try:
+            yield
+        finally:
+            self.timings.append((step, time.monotonic() - start))
 
     async def _run(self, user_query: str, filters: FilterState) -> list[CardResult]:
         max_rounds = self.settings.card_search_max_rounds
@@ -133,19 +150,23 @@ class CardSearch:
                 chosen = [int(i) for i in np.flatnonzero(allowed)]
                 name, detail = "Every card your filters allow", f"{pool} cards"
             else:
-                angles = await self._next_angles(user_query, filters)
-                chosen = await self._rank(angles, allowed, first=number == 1)
+                with self._timed(f"round {number} write"):
+                    angles = await self._next_angles(user_query, filters)
+                with self._timed(f"round {number} rank"):
+                    chosen = await self._rank(angles, allowed, first=number == 1)
                 name = "; ".join(a.name for a in angles)
                 detail = f"Ranked {pool} cards"
             await self.emit(QueryGeneratedMessage(query=name, explanation=detail))
-            new = await self._judge_round(user_query, chosen, pool)
+            with self._timed(f"round {number} judge"):
+                new = await self._judge_round(user_query, chosen, pool)
             self.rounds_completed = number
 
             entered = len(self._top_positions() - before)
             done = judge_all or (number > 1 and entered == 0) or not new
             if done and not judge_all and not self.cancel_event.is_set():
                 sample = self._spot_check_sample(allowed)
-                await self._judge_cards(user_query, sample)
+                with self._timed("spot-check"):
+                    await self._judge_cards(user_query, sample)
                 entered = len(self._top_positions() - before)
                 done = entered == 0
 
@@ -330,9 +351,10 @@ class CardSearch:
         if self.cancel_event.is_set():
             return [self.results[j.score.card.id] for j in finalists]
 
-        ranking = await rank_finalists(
-            user_query, [j.score for j in finalists], self.judge, self.settings
-        )
+        with self._timed("final order"):
+            ranking = await rank_finalists(
+                user_query, [j.score for j in finalists], self.judge, self.settings
+            )
         self._judge_usage += ranking.usage
         by_id = {j.score.card.id: j for j in finalists}
         ranked = [by_id[s.card.id] for s in ranking.ranked]
@@ -348,7 +370,9 @@ class CardSearch:
             return shown
 
         await self.emit(EvaluationBatchMessage(results=show({})))
-        top = show(await self._explain(user_query, ranked))
+        with self._timed("reasons"):
+            reasons = await self._explain(user_query, ranked)
+        top = show(reasons)
         await self.emit(EvaluationBatchMessage(results=top))
         return top
 

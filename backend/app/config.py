@@ -84,6 +84,11 @@ class Settings(BaseSettings):
 
     # Writing model: plans where to look and writes the reasons
     writer_model: str = "deepseek/deepseek-v4.1-flash-1214"
+    # "fastest" uses the quickest host under the price caps, because a search waits for every
+    # word this model writes. "balanced" lets OpenRouter weigh price and speed.
+    writer_routing: Literal["fastest", "balanced"] = "fastest"
+    writer_max_input_price: float = Field(default=0.10, gt=0)  # USD per million tokens
+    writer_max_output_price: float = Field(default=0.50, gt=0)
     writer_timeout_seconds: float = Field(default=45.0, gt=0)
 
     # Our own copy of the cards

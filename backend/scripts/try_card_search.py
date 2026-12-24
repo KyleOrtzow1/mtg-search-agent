@@ -41,7 +41,7 @@ from app.schemas.filters import FilterState  # noqa: E402
 from app.schemas.websocket import ServerMessage  # noqa: E402
 from app.search.card_search import CardSearch  # noqa: E402
 from app.search.decision_client import DecisionClient  # noqa: E402
-from app.search.writer import SearchWriter, list_tags  # noqa: E402
+from app.search.writer import SearchWriter, WriterCall, list_tags  # noqa: E402
 from evals.dataset import EVALS_DIR, TestSearch, load_searches  # noqa: E402
 
 _RESULTS_FILE = EVALS_DIR / ".cache" / "card_search_results.json"
@@ -58,6 +58,8 @@ class Outcome:
     rounds: int
     cost_usd: float
     seconds: float
+    steps: list[tuple[str, float]]
+    writer_calls: list[WriterCall]
 
 
 async def _search(
@@ -93,7 +95,19 @@ def _measure(test: TestSearch, search: CardSearch, top: list[str], seconds: floa
         rounds=search.rounds_completed,
         cost_usd=sum(u.total_cost_usd for u in search.loop_usages),
         seconds=seconds,
+        steps=search.timings,
+        writer_calls=search.writer.calls,
     )
+
+
+def _print_times(search: CardSearch) -> None:
+    print("  Time by step: " + ", ".join(f"{step} {s:.1f} s" for step, s in search.timings))
+    for call in search.writer.calls:
+        speed = call.output_tokens / call.seconds if call.seconds else 0
+        print(
+            f"  Writing call: {call.seconds:.1f} s on {call.host}, {call.input_tokens} tokens in "
+            f"({call.cached_tokens} cached), {call.output_tokens} out, {speed:.0f} out per second"
+        )
 
 
 def _print_summary(model: str, tests: list[TestSearch], outcomes: list[Outcome]) -> None:
@@ -143,6 +157,7 @@ async def main() -> int:
                 )
                 cost = sum(u.total_cost_usd for u in search.loop_usages)
                 print("\n".join(top))
+                _print_times(search)
                 print(f"{model}: {len(search.results)} judged, {seconds:.1f} s, ${cost:.4f}")
                 continue
 
@@ -155,6 +170,7 @@ async def main() -> int:
                 )
                 outcomes.append(_measure(test, search, top, seconds))
                 print("\n".join(f"  {line}" for line in top[:10]))
+                _print_times(search)
                 print(f"  never looked at: {', '.join(outcomes[-1].missed) or 'none'}", flush=True)
             _print_summary(model, tests, outcomes)
             report[model] = [asdict(o) for o in outcomes]

@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -111,6 +112,17 @@ class JudgedCard:
     fit: Fit
 
 
+@dataclass(frozen=True)
+class WriterCall:
+    """One request, kept to explain where a search's time went."""
+
+    host: str
+    seconds: float
+    input_tokens: int
+    cached_tokens: int
+    output_tokens: int
+
+
 @dataclass
 class _Usage:
     input_tokens: int = 0
@@ -151,6 +163,7 @@ class SearchWriter:
     http: httpx.AsyncClient
     settings: Settings
     tags: list[str]
+    calls: list[WriterCall] = field(default_factory=list, init=False)
     _usage: _Usage = field(default_factory=_Usage, init=False)
 
     def take_usage(self) -> StageUsage:
@@ -213,6 +226,15 @@ class SearchWriter:
 
     async def _ask[T: BaseModel](self, system: str, prompt: str, reply_type: type[T]) -> T:
         settings = self.settings
+        # Only use hosts that honor the reply format.
+        provider: dict[str, object] = {"require_parameters": True}
+        if settings.writer_routing == "fastest":
+            provider["sort"] = "throughput"
+            provider["max_price"] = {
+                "prompt": settings.writer_max_input_price,
+                "completion": settings.writer_max_output_price,
+            }
+        start = time.monotonic()
         body = await post_json(
             self.http,
             f"{OPENROUTER_URL}/chat/completions",
@@ -232,15 +254,14 @@ class SearchWriter:
                     },
                 },
                 "reasoning": {"enabled": False},
-                # Only use hosts that honor the reply format.
-                "provider": {"require_parameters": True},
+                "provider": provider,
             },
             timeout_seconds=settings.writer_timeout_seconds,
             max_retries=settings.model_max_retries,
             backoff_seconds=settings.model_retry_backoff_seconds,
         )
         try:
-            self._count(body.get("usage") or {})
+            self._count(body.get("usage") or {}, str(body.get("provider")), start)
             content = body["choices"][0]["message"]["content"]
             # Some hosts wrap the JSON in a Markdown code block anyway.
             content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
@@ -249,7 +270,7 @@ class SearchWriter:
             detail = "invalid fields" if isinstance(exc, ValidationError) else repr(exc)
             raise ModelAPIError(f"Unreadable reply from the writing model: {detail}") from exc
 
-    def _count(self, usage: dict[str, object]) -> None:
+    def _count(self, usage: dict[str, object], host: str, start: float) -> None:
         def number(source: object, key: str) -> int:
             value = source.get(key) if isinstance(source, dict) else None
             return int(value) if isinstance(value, int | float) else 0
@@ -258,6 +279,7 @@ class SearchWriter:
         output = number(usage, "completion_tokens")
         cached = number(usage.get("prompt_tokens_details"), "cached_tokens")
         cost = usage.get("cost")
+        self.calls.append(WriterCall(host, time.monotonic() - start, prompt, cached, output))
         self._usage.input_tokens += prompt
         self._usage.output_tokens += output
         self._usage.cached_tokens += cached

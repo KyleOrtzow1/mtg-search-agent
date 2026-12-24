@@ -78,6 +78,7 @@ class FakeModels:
     def __init__(self, plans: list[list[dict[str, Any]]]) -> None:
         self.plans = plans
         self.prompts: list[str] = []
+        self.routing: list[dict[str, Any]] = []
         self.judged: list[str] = []
         self.judge_works = True
         self.reasons_work = True
@@ -88,6 +89,7 @@ class FakeModels:
             return self._decide(body["questions"])
         prompt = body["messages"][1]["content"]
         self.prompts.append(prompt)
+        self.routing.append(body["provider"])
         if "[Card 1]" in prompt:
             if not self.reasons_work:
                 return httpx.Response(500)
@@ -293,3 +295,19 @@ async def test_searches_by_meaning_when_cards_have_vectors() -> None:
     top = await search.run("zzz", FilterState())
     assert [c.name for c in top] == ["Good1"]
     assert models.judged == ["Good1"]
+
+
+@pytest.mark.parametrize("routing", ["fastest", "balanced"])
+async def test_writer_uses_the_fastest_affordable_host_and_reports_time(routing: str) -> None:
+    models = FakeModels([[_angle(cards=["Good1"])]])
+    settings = _settings(card_search_max_rounds=1, writer_routing=routing)
+    search, _ = _search(models, _index(["Good1"], ""), settings)
+    await search.run("q", FilterState())
+
+    provider = models.routing[0]
+    assert provider["require_parameters"] is True
+    assert provider.get("sort") == ("throughput" if routing == "fastest" else None)
+    assert ("max_price" in provider) is (routing == "fastest")
+    steps = [step for step, _ in search.timings]
+    assert steps == ["round 1 write", "round 1 rank", "round 1 judge", "final order", "reasons"]
+    assert [c.output_tokens for c in search.writer.calls] == [5, 5]
