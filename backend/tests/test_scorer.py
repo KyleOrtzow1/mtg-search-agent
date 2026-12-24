@@ -25,8 +25,7 @@ _TEST_JWT_SECRET_SETTING = "jwt_" + "secret"
 def _settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
         _TEST_JWT_SECRET_SETTING: "x" * 32,
-        "decision_api_base_url": "https://decisions.test/v1",
-        "decision_model": "typesafe-ai/jev",
+        "decision_model": "typesafe/jev-1.16",
         "evaluation_retry_backoff_seconds": 0,
     }
     return Settings(**(base | overrides))  # pyright: ignore[reportArgumentType]
@@ -54,17 +53,16 @@ def _client(handler: Callable[[httpx.Request], httpx.Response], settings: Settin
     return DecisionClient(httpx.AsyncClient(transport=httpx.MockTransport(handler)), settings)
 
 
-def _choice(question: dict[str, Any], probabilities: dict[str, float]) -> dict[str, Any]:
+def _choice(probabilities: dict[str, float]) -> dict[str, Any]:
     return {
         "type": "choice",
-        "name": question["name"],
         "choice": max(probabilities, key=lambda k: probabilities[k]),
-        "probabilities": [{"value": v, "probability": p} for v, p in probabilities.items()],
+        "probabilities": probabilities,
     }
 
 
-def _ok(answers: list[dict[str, Any]], tokens: int = 1000) -> httpx.Response:
-    return httpx.Response(200, json={"answers": answers, "usage": {"input_tokens": tokens}})
+def _ok(answers: dict[str, Any], **usage: float) -> httpx.Response:
+    return httpx.Response(200, json={"answers": answers, "usage": {"input_tokens": 1000} | usage})
 
 
 class FakeJudge:
@@ -78,20 +76,20 @@ class FakeJudge:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.requests.append(body)
-        return _ok([self._answer(q) for q in body["questions"]])
+        return _ok({name: self._answer(q) for name, q in body["questions"].items()})
 
     def _answer(self, question: dict[str, Any]) -> dict[str, Any]:
         names = re.findall(r"Card \d+ \((.+?)\)", question["instructions"])
-        if question["type"] == "predicate":
-            return {"type": "predicate", "name": question["name"], "probability": 0.7}
+        if question["type"] == "noul":
+            return {"type": "noul", "noul": 0.7}
         if len(names) == 2:
             first, second = (self.strength[n] for n in names)
             winner = "first" if first > second else "second"
             loser = "second" if winner == "first" else "first"
-            return _choice(question, {winner: 0.9, loser: 0.1, "same": 0.0})
+            return _choice({winner: 0.9, loser: 0.1, "same": 0.0})
         chosen = self.fits[names[0]]
         rest = [f.value for f in Fit if f.value != chosen]
-        return _choice(question, {chosen: 0.8, rest[0]: 0.1, rest[1]: 0.1})
+        return _choice({chosen: 0.8, rest[0]: 0.1, rest[1]: 0.1})
 
 
 async def test_client_sends_request_and_reads_answers() -> None:
@@ -99,32 +97,68 @@ async def test_client_sends_request_and_reads_answers() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        questions = json.loads(request.content)["questions"]
         return _ok(
-            [
-                {"type": "predicate", "name": "a", "probability": 0.9},
-                _choice(questions[1], {"x": 0.25, "y": 0.75}),
-                {"type": "refusal", "name": "c"},
-            ],
-            tokens=1_000_000,
+            {
+                "b": _choice({"x": 0.25, "y": 0.75}),
+                "a": {"type": "noul", "noul": 0.9},
+                "c": {"type": "refusal"},
+            },
+            cost=0.5,
         )
 
     settings = _settings(decision_api_key="k")
     response = await _client(handler, settings).ask(
         "input",
-        [Question("a", "?"), Question("b", "?", (("x", ""), ("y", ""))), Question("c", "?")],
+        [
+            Question("a", "A?"),
+            Question("b", "B?", (("x", "is x"), ("y", "is y"))),
+            Question("c", "C?"),
+            Question("never answered", "D?"),
+        ],
     )
 
-    assert str(seen[0].url) == "https://decisions.test/v1/decisions"
+    assert str(seen[0].url) == "https://openrouter.ai/api/v1/decisions"
+    body = json.loads(seen[0].content)
+    assert body["state"] == "input"
+    assert body["questions"]["a"] == {"type": "noul", "instructions": "A?"}
+    assert body["questions"]["b"] == {
+        "type": "choice",
+        "instructions": "B?",
+        "criteria": {"x": "is x", "y": "is y"},
+    }
     assert seen[0].headers["authorization"] == "Bearer k"
     assert response.answers == {"a": {"yes": 0.9}, "b": {"x": 0.25, "y": 0.75}}
-    assert response.usage.cost_usd == pytest.approx(0.042)
+    assert response.usage.cost_usd == 0.5
+
+
+async def test_client_can_use_fal() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return _ok({"a": {"type": "noul", "noul": 1}}, input_tokens=1_000_000)
+
+    settings = _settings(decision_provider="fal", decision_api_key="k")
+    response = await _client(handler, settings).ask("i", [Question("a", "?")])
+
+    assert str(seen[0].url) == "https://fal.run/openrouter/router/decisions"
+    assert seen[0].headers["authorization"] == "Key k"
+    # No cost in the response, so it comes from the pricing table.
+    assert response.usage.cost_usd == pytest.approx(0.021)
+
+
+async def test_client_accepts_a_choice_without_probabilities() -> None:
+    question = Question("a", "?", (("x", ""), ("y", "")))
+    response = await _client(
+        lambda _: _ok({"a": {"type": "choice", "choice": "y"}}), _settings()
+    ).ask("i", [question])
+    assert response.answers["a"] == {"x": 0.0, "y": 1.0}
 
 
 async def test_client_retries_rate_limit_then_succeeds() -> None:
     replies = [
         httpx.Response(429, headers={"retry-after": "0"}),
-        _ok([{"type": "predicate", "name": "a", "probability": 1}]),
+        _ok({"a": {"type": "noul", "noul": 1}}),
     ]
     response = await _client(lambda _: replies.pop(0), _settings()).ask("i", [Question("a", "?")])
     assert response.answers["a"]["yes"] == 1
@@ -136,9 +170,9 @@ async def test_client_does_not_retry_bad_request() -> None:
     def handler(_: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        return httpx.Response(400)
+        return httpx.Response(400, text="unsupported question")
 
-    with pytest.raises(DecisionError, match="400"):
+    with pytest.raises(DecisionError, match="400: unsupported question"):
         await _client(handler, _settings()).ask("i", [Question("a", "?")])
     assert calls == 1
 
@@ -147,9 +181,9 @@ async def test_client_does_not_retry_bad_request() -> None:
     "body",
     [
         {},
-        {"answers": []},
-        {"answers": [{"type": "predicate"}]},
-        {"answers": [None]},
+        {"answers": None},
+        {"answers": {"a": {"type": "noul"}}},
+        {"answers": {"a": None}},
         [],
     ],
 )
@@ -199,7 +233,7 @@ async def test_score_cards_labels_each_card_and_reads_checks() -> None:
     assert result.scores[0].checks == {"Does it destroy an artifact?": 0.7}
     assert result.unscored == []
     assert result.usage.call_count == 1
-    assert 'Search: "destroy an artifact"' in judge.requests[0]["input"]
+    assert 'Search: "destroy an artifact"' in judge.requests[0]["state"]
 
 
 async def test_score_cards_splits_batches_to_respect_question_limit() -> None:

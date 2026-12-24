@@ -362,7 +362,8 @@ model typed questions and gets probabilities back, with no written text.
   yes/no checks. Cards it can't judge are returned separately, never dropped silently.
 - `rank_finalists` compares the best cards side by side. Fit decides which cards belong, and
   quality for the job decides their order. Card prices in money play no part.
-- `app/search/decision_client.py` calls any OpenAI-compatible `/decisions` endpoint.
+- `app/search/decision_client.py` calls OpenRouter's `/decisions` endpoint.
+  `DECISION_PROVIDER=fal` sends the same requests through fal.
 
 `backend/evals/` holds the labelled test searches and explains how to compare models.
 

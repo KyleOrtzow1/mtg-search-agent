@@ -3,9 +3,9 @@
 Usage, from backend/:
     uv run python scripts/compare_scorers.py --estimate
     uv run python scripts/compare_scorers.py
-    uv run python scripts/compare_scorers.py --models typesafe-ai/jev current
+    uv run python scripts/compare_scorers.py --models typesafe/jev-1.16 current
 
-Needs DECISION_API_KEY in .env (a Vercel AI Gateway key works for every model).
+Needs an OpenRouter key as DECISION_API_KEY in the repository's top-level .env.
 "current" is the scorer the live site uses today and needs OPENAI_API_KEY.
 This makes paid API calls. --estimate prints the expected cost and makes none.
 """
@@ -36,7 +36,7 @@ if _env_file.exists():
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-thirty-two-bytes!!")
 
 from app.config import Settings, get_settings  # noqa: E402
-from app.pricing import calculate_cost  # noqa: E402
+from app.pricing import PRICING, calculate_cost  # noqa: E402
 from app.schemas.card import Card  # noqa: E402
 from app.search.decision_client import DecisionClient  # noqa: E402
 from app.search.evaluator import evaluate_batch  # noqa: E402
@@ -54,10 +54,12 @@ from evals.metrics import SearchMetrics, measure, summarize  # noqa: E402
 CURRENT = "current"
 DEFAULT_MODELS = [
     CURRENT,
-    "typesafe-ai/jev",
+    "typesafe/jev-1.16",
     "openai/gpt-6-luna-decisions",
     "google/gemini-decision-2",
-    "perplexity/pplx-decider-v1.3",
+    "perplexity/pplx-decider-v1.2",
+    "liquid/d1.3-ultra",
+    "nvidia/nemotron-3.5-decision-8b",
 ]
 _RESULTS_FILE = EVALS_DIR / ".cache" / "results.json"
 _CHARS_PER_TOKEN = 4  # Rough English average, only used by --estimate
@@ -169,6 +171,9 @@ async def main() -> int:
         if args.estimate:
             print(f"{len(searches)} searches, {sum(len(s.card_names) for s in searches)} labels")
             for model in decision_models:
+                if model not in PRICING:
+                    print(f"  {model}: no price in app/pricing.py")
+                    continue
                 print(f"  {model}: about ${_estimate_cost(model, searches, cards):.4f}")
             return 0
 
@@ -192,6 +197,13 @@ async def main() -> int:
                     model_settings = settings.model_copy(update={"decision_model": model})
                     client = DecisionClient(http, model_settings)
                     outcomes.append(await _run_decision_model(search, pool, client, model_settings))
+                if len(outcomes) == 1 and len(outcomes[0].unscored) == len(pool):
+                    # A bad key, no credit or an unavailable model would fail every search.
+                    outcomes.clear()
+                    break
+            if not outcomes:
+                print(f"\n{model}: skipped, it couldn't judge any card in the first search")
+                continue
             _print_report(model, searches, outcomes)
             report[model] = [asdict(o) for o in outcomes]
 

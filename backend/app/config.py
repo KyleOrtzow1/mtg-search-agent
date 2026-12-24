@@ -70,10 +70,10 @@ class Settings(BaseSettings):
     evaluation_model: str = "gpt-5.4-nano"
 
     # Decision model (card scoring). Not used by live searches yet; see evals/README.md.
-    # Any OpenAI-compatible /decisions endpoint works.
-    decision_api_base_url: str = "https://ai-gateway.vercel.sh/v1"
+    # fal serves OpenRouter's decision models too, so model names work with either.
+    decision_provider: Literal["openrouter", "fal"] = "openrouter"
     decision_api_key: str = ""
-    decision_model: str = "typesafe-ai/jev"
+    decision_model: str = "typesafe/jev-1.16"
     decision_timeout_seconds: float = Field(default=20.0, gt=0)
     decision_cards_per_call: int = Field(default=20, ge=1)
     decision_max_questions_per_call: int = Field(default=400, ge=1)

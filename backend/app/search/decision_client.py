@@ -1,8 +1,8 @@
-"""Client for the OpenAI-compatible /decisions endpoint.
+"""Client for OpenRouter's /decisions endpoint.
 
 Decision models answer typed questions about one shared input with probabilities
-instead of text. OpenAI and Vercel AI Gateway serve the same request shape, so the
-base URL and model name in Settings are all that change between providers.
+instead of text. fal serves the same endpoint, models and request shape, so
+`decision_provider` in Settings switches between the two.
 """
 
 import asyncio
@@ -19,6 +19,19 @@ from app.pricing import calculate_cost
 logger = logging.getLogger(__name__)
 
 _MAX_RETRY_DELAY_SECONDS = 30.0
+_MAX_ERROR_CHARS = 300
+
+
+@dataclass(frozen=True)
+class _Provider:
+    url: str
+    auth_scheme: str
+
+
+_PROVIDERS = {
+    "openrouter": _Provider("https://openrouter.ai/api/v1/decisions", "Bearer"),
+    "fal": _Provider("https://fal.run/openrouter/router/decisions", "Key"),
+}
 
 
 class DecisionError(Exception):
@@ -35,12 +48,11 @@ class Question:
 
     def to_payload(self) -> dict[str, object]:
         if not self.options:
-            return {"type": "predicate", "name": self.name, "instructions": self.instructions}
+            return {"type": "noul", "instructions": self.instructions}
         return {
             "type": "choice",
-            "name": self.name,
             "instructions": self.instructions,
-            "choices": [{"value": v, "description": d} for v, d in self.options],
+            "criteria": dict(self.options),
         }
 
 
@@ -62,7 +74,7 @@ class DecisionUsage:
 
 @dataclass(frozen=True)
 class DecisionResponse:
-    """Answers by question name. Refused questions are left out.
+    """Answers by question name. Refused and missing answers are left out.
 
     A yes/no answer is stored as {"yes": p}; a choice as {value: p} for every option.
     """
@@ -75,10 +87,11 @@ def _parse_answer(question: Question, raw: dict[str, Any]) -> dict[str, float] |
     if raw.get("type") == "refusal":
         return None
     if not question.options:
-        return {"yes": float(raw["probability"])}
+        return {"yes": float(raw["noul"])}
 
-    probabilities = {str(p["value"]): float(p["probability"]) for p in raw["probabilities"]}
-    return {value: probabilities.get(value, 0.0) for value, _ in question.options}
+    # Some models return only the winning option, without probabilities.
+    probabilities = raw.get("probabilities") or {raw["choice"]: 1.0}
+    return {value: float(probabilities.get(value, 0.0)) for value, _ in question.options}
 
 
 def _retry_delay(response: httpx.Response | None, attempt: int, settings: Settings) -> float:
@@ -100,22 +113,25 @@ class DecisionClient:
         Retries rate limits, server errors and network errors. Raises DecisionError
         when the request can't be completed or the response can't be read.
         """
+        provider = _PROVIDERS[self._settings.decision_provider]
         payload = {
             "model": self._settings.decision_model,
-            "input": input_text,
-            "questions": [q.to_payload() for q in questions],
+            "state": input_text,
+            "questions": {q.name: q.to_payload() for q in questions},
         }
         max_attempts = self._settings.evaluation_max_retries + 1
         for attempt in range(1, max_attempts + 1):
             response: httpx.Response | None = None
             try:
                 response = await self._http.post(
-                    f"{self._settings.decision_api_base_url.rstrip('/')}/decisions",
+                    provider.url,
                     json=payload,
-                    headers={"Authorization": f"Bearer {self._settings.decision_api_key}"},
+                    headers={
+                        "Authorization": f"{provider.auth_scheme} {self._settings.decision_api_key}"
+                    },
                     timeout=self._settings.decision_timeout_seconds,
                 )
-                error = f"HTTP {response.status_code}"
+                error = f"HTTP {response.status_code}: {response.text[:_MAX_ERROR_CHARS]}"
             except httpx.TransportError as exc:
                 error = f"{type(exc).__name__}: {exc}"
 
@@ -138,12 +154,11 @@ class DecisionClient:
         try:
             body = response.json()
             raw_answers = body["answers"]
-            if len(raw_answers) != len(questions):
-                raise ValueError(f"expected {len(questions)} answers, got {len(raw_answers)}")
             answers: dict[str, dict[str, float]] = {}
-            # The API returns answers in question order.
-            for question, raw in zip(questions, raw_answers, strict=True):
-                parsed = _parse_answer(question, raw)
+            for question in questions:
+                if question.name not in raw_answers:
+                    continue
+                parsed = _parse_answer(question, raw_answers[question.name])
                 if parsed is not None:
                     answers[question.name] = parsed
 
@@ -151,17 +166,20 @@ class DecisionClient:
             input_tokens = int(usage.get("input_tokens") or 0)
             details = usage.get("input_tokens_details") or {}
             cached_tokens = int(details.get("cached_tokens") or 0)
+            reported_cost = usage.get("cost")
+            cost_usd = None if reported_cost is None else float(reported_cost)
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise DecisionError(f"Unreadable decision response: {exc!r}") from exc
+
+        if cost_usd is None:
+            cost_usd = calculate_cost(self._settings.decision_model, input_tokens, 0, cached_tokens)
 
         return DecisionResponse(
             answers=answers,
             usage=DecisionUsage(
                 input_tokens=input_tokens,
                 cached_tokens=cached_tokens,
-                cost_usd=calculate_cost(
-                    self._settings.decision_model, input_tokens, 0, cached_tokens
-                ),
+                cost_usd=cost_usd,
                 call_count=1,
             ),
         )

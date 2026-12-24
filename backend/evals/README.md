@@ -23,6 +23,11 @@ uv run python scripts/compare_scorers.py --estimate   # expected cost, no paid c
 uv run python scripts/compare_scorers.py              # paid calls, needs DECISION_API_KEY
 ```
 
+`DECISION_API_KEY` goes in the `.env` file at the top of the repository. It is an
+[OpenRouter key](https://openrouter.ai/settings/keys). To pay through fal instead, use a fal key
+and add `DECISION_PROVIDER=fal`. `--models` takes any decision model on OpenRouter, but
+`--estimate` only knows the prices listed in `app/pricing.py`.
+
 Card text comes from Scryfall once and is cached in `evals/.cache/` with the results.
 
 These searches only test judging cards that were already found. They don't test finding them
