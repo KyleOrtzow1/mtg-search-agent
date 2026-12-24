@@ -15,6 +15,26 @@ interface AuthContextValue {
 	logout: () => void;
 }
 
+const SIGNED_IN_KEY = 'oracle-search:signed-in';
+
+/** Whether this browser was signed in when the site was last open. */
+export function wasSignedIn(): boolean {
+	try {
+		return localStorage.getItem(SIGNED_IN_KEY) !== null;
+	} catch {
+		return false;
+	}
+}
+
+function rememberSignedIn(isSignedIn: boolean) {
+	try {
+		if (isSignedIn) localStorage.setItem(SIGNED_IN_KEY, '1');
+		else localStorage.removeItem(SIGNED_IN_KEY);
+	} catch {
+		// Without storage, the landing page may show for a moment while the session loads.
+	}
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 interface GoogleCallbackResponse {
@@ -76,6 +96,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 			setIsRestoringSession(false);
 		}
 	}, []);
+
+	useEffect(() => {
+		if (!isRestoringSession) rememberSignedIn(user !== null);
+	}, [user, isRestoringSession]);
 
 	const logout = useCallback(() => {
 		clearAccessToken();

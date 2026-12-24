@@ -356,4 +356,48 @@ describe('useSearch', () => {
 		expect(result.current.status).toBe('cancelled');
 		expect(result.current.error).toBeNull();
 	});
+
+	it('keeps the query and counts of every round', () => {
+		const { result } = renderHook(() => useSearch());
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			vi.runAllTimers();
+			websocketMock.emit({ type: 'search_started', max_loops: 5 });
+			websocketMock.emit({ type: 'query_generated', query: 'o:flash', explanation: 'Flash.' });
+			websocketMock.emit({
+				type: 'scryfall_results',
+				total_returned: 4,
+				new_cards: 3,
+				cached: 1,
+				cards: [makeCard()],
+			});
+			websocketMock.emit({ type: 'query_generated', query: 'kw:flash', explanation: 'Keyword.' });
+		});
+		expect(result.current.rounds).toEqual([
+			{ query: 'o:flash', explanation: 'Flash.', read: 3, fits: null },
+			{ query: 'kw:flash', explanation: 'Keyword.', read: null, fits: null },
+		]);
+	});
+
+	it('does not wait on an earlier search that is still running', () => {
+		const { result } = renderHook(() => useSearch());
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			vi.runAllTimers();
+			websocketMock.emit({ type: 'search_in_progress', query: 'old search' });
+		});
+		expect(result.current.status).toBe('error');
+		expect(result.current.error).toContain('old search');
+		expect(websocketMock.socket.close).toHaveBeenCalled();
+	});
+
+	it('returns to idle on reset', () => {
+		const { result } = renderHook(() => useSearch());
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			result.current.reset();
+		});
+		expect(result.current.status).toBe('idle');
+		expect(websocketMock.socket.close).toHaveBeenCalled();
+	});
 });
