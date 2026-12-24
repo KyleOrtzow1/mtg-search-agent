@@ -20,6 +20,14 @@ PRICING: dict[str, ModelPricing] = {
         cached_per_million_tokens=0.02,
         output_per_million_tokens=1.25,
     ),
+    # Decision models: only input is billed. Rates read from OpenRouter's model list on
+    # 2026-12-24. Used for estimates; real runs use the cost OpenRouter reports.
+    "typesafe/jev-1.16": ModelPricing(0.021, 0.021, 0.0),
+    "openai/gpt-6-luna-decisions": ModelPricing(0.10, 0.10, 0.0),
+    "google/gemini-decision-2": ModelPricing(0.10, 0.10, 0.0),
+    "perplexity/pplx-decider-v1.2": ModelPricing(0.02, 0.02, 0.0),
+    "liquid/d1.3-ultra": ModelPricing(0.042, 0.042, 0.0),
+    "nvidia/nemotron-3.5-decision-8b": ModelPricing(0.042, 0.042, 0.0),
 }
 
 
