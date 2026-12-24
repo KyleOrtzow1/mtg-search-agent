@@ -53,8 +53,8 @@
     "query": "green ramp that puts extra lands onto the battlefield",
     "filters": {"colors": ["G"], "maxCmc": 3},
     "checks": ["Does it put a land onto the battlefield?", "Is that in addition to your normal land for the turn?"],
-    "does": ["Rampant Growth", "Farseek", "Nature's Lore", "Three Visits", "Cultivate", "Kodama's Reach", "Sakura-Tribe Elder"],
-    "helps": ["Exploration", "Burgeoning"],
+    "does": ["Rampant Growth", "Farseek", "Nature's Lore", "Three Visits", "Cultivate", "Kodama's Reach", "Sakura-Tribe Elder", "Burgeoning", "Exploration"],
+    "helps": [],
     "neither": ["Llanowar Elves", "Lay of the Land", "Giant Growth"],
     "better": [["Nature's Lore", "Rampant Growth"]]
   },
@@ -224,8 +224,8 @@
     "id": "cards-like-rhystic-study",
     "query": "cards like Rhystic Study",
     "checks": ["Does it trigger when opponents cast spells?", "Do you draw cards unless they pay?"],
-    "does": ["Mystic Remora", "Esper Sentinel"],
-    "helps": ["Smothering Tithe", "Trouble in Pairs"],
+    "does": ["Mystic Remora", "Esper Sentinel", "Trouble in Pairs"],
+    "helps": ["Smothering Tithe"],
     "neither": ["Divination", "Counterspell", "Cultivate"],
     "better": []
   },
@@ -289,8 +289,8 @@
     "query": "give my whole team haste",
     "checks": ["Does it give haste?", "Does it affect your creatures as a group?"],
     "does": ["Fervor", "Urabrask the Hidden", "Samut, Voice of Dissent", "Ogre Battledriver", "Concordant Crossroads"],
-    "helps": ["Lightning Greaves"],
-    "neither": ["Goblin Guide", "Lightning Bolt", "Giant Growth"],
+    "helps": [],
+    "neither": ["Goblin Guide", "Lightning Bolt", "Giant Growth", "Lightning Greaves"],
     "better": []
   },
   {
@@ -344,9 +344,9 @@
     "query": "search my library for any card",
     "filters": {"colors": ["B"]},
     "checks": ["Does it search your library?", "Can it find any card, not just one type?"],
-    "does": ["Demonic Tutor", "Vampiric Tutor", "Diabolic Tutor", "Imperial Seal", "Grim Tutor", "Diabolic Intent"],
+    "does": ["Demonic Tutor", "Vampiric Tutor", "Diabolic Tutor", "Imperial Seal", "Grim Tutor", "Diabolic Intent", "Entomb"],
     "helps": [],
-    "neither": ["Entomb", "Night's Whisper", "Thoughtseize"],
+    "neither": ["Night's Whisper", "Thoughtseize"],
     "better": [["Demonic Tutor", "Diabolic Tutor"], ["Vampiric Tutor", "Imperial Seal"]]
   },
   {
@@ -354,8 +354,8 @@
     "query": "payoffs for gaining life",
     "checks": ["Does it trigger or grow when you gain life?", "Is the payoff something other than more life?"],
     "does": ["Ajani's Pridemate", "Archangel of Thune", "Sanguine Bond", "Well of Lost Dreams", "Vito, Thorn of the Dusk Rose", "Heliod, Sun-Crowned"],
-    "helps": ["Soul Warden"],
-    "neither": ["Exquisite Blood", "Serra Angel", "Swords to Plowshares"],
+    "helps": ["Soul Warden", "Exquisite Blood"],
+    "neither": ["Serra Angel", "Swords to Plowshares"],
     "better": [["Vito, Thorn of the Dusk Rose", "Sanguine Bond"]]
   },
   {
