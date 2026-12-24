@@ -272,8 +272,9 @@ class SearchOrchestrator:
                 settings=self._settings,
             )
             filter_prefix = build_filter_prefix(filters)
+            # The parentheses keep an OR in the generated query from escaping the filters.
             full_query = (
-                f"{filter_prefix} {generated.query}".strip() if filter_prefix else generated.query
+                f"{filter_prefix} ({generated.query})" if filter_prefix else generated.query
             )
             previous_queries.append(full_query)
             await self._emit(

@@ -478,7 +478,7 @@ describe('the top of the page', () => {
 
 	it.each([
 		['/search', 1],
-		['/history', 0],
+		['/history', 1],
 		['/settings', 0],
 	])('has a search box on %s, with filters where they matter', async (path, filterCount) => {
 		renderApp(path, fakeApi({ signedIn: true }));

@@ -57,8 +57,8 @@ export default function App() {
 									<Route path="search" element={<SearchPage />} />
 								</Route>
 								<Route element={<RequireAuth title="Your searches" />}>
-									<Route path="history" element={<HistoryPage />} />
 									<Route element={<SearchLayout />}>
+										<Route path="history" element={<HistoryPage />} />
 										<Route path="history/:sessionId" element={<PastSearchPage />} />
 									</Route>
 								</Route>

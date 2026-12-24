@@ -50,7 +50,7 @@ function HeaderSearch() {
 	);
 }
 
-/** The filters on the left of a search, new or saved. */
+/** The filters on the left, for the search box above. */
 export function SearchLayout() {
 	return (
 		<div className="with-rail">

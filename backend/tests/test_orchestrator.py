@@ -195,6 +195,30 @@ async def test_single_loop_stop_returns_top_cards(db_session: AsyncSession, user
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        (FilterState(card_types=["Creature"]), "t:creature (t:plant OR o:plant)"),
+        (FilterState(), "t:plant OR o:plant"),
+    ],
+)
+async def test_filters_apply_to_every_alternative_in_the_query(
+    db_session: AsyncSession, user: User, filters: FilterState, expected: str
+) -> None:
+    scryfall = _scryfall_returning([])
+    generated = _generated_query("t:plant OR o:plant")
+
+    with (
+        patch(f"{_ORCH}.generate_query", new=AsyncMock(return_value=generated)),
+        patch(f"{_ORCH}.decide", new=AsyncMock(return_value=_stop_decision())),
+    ):
+        orch = _build_orchestrator(db_session, user.id, asyncio.Event(), [], scryfall)
+        await orch.run("plants", filters)
+
+    assert scryfall.search.await_args.args[0] == expected
+
+
+@pytest.mark.asyncio
 async def test_loops_completed_increments_correctly(db_session: AsyncSession, user: User) -> None:
     cards = [_card("a")]
     emitted: list[ServerMessage] = []

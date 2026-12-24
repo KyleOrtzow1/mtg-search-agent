@@ -12,6 +12,16 @@ import {
 	toSavedCard,
 } from './helpers';
 
+vi.mock('../src/api/websocket', () => ({
+	createSearchWebSocket: () => ({
+		send: vi.fn(),
+		close: vi.fn(),
+		onMessage: vi.fn(),
+		onError: vi.fn(),
+		onClose: vi.fn(),
+	}),
+}));
+
 afterEach(() => {
 	vi.unstubAllGlobals();
 });
@@ -63,7 +73,7 @@ describe('history list', () => {
 			})
 		);
 		await screen.findByRole('link', { name: /Search a/ });
-		const days = screen.getAllByRole('heading', { level: 2 }).map((day) => day.textContent);
+		const days = within(screen.getByRole('main')).getAllByRole('heading', { level: 2 }).map((day) => day.textContent);
 		expect(days).toEqual(['Today', 'January 5, 2020']);
 		expect(screen.getByText('Black, Pauper')).toBeInTheDocument();
 
@@ -73,6 +83,27 @@ describe('history list', () => {
 		expect(screen.getByLabelText('Describe the card')).toHaveFocus();
 		expect(screen.getByRole('button', { name: 'Black' })).toHaveAttribute('aria-pressed', 'true');
 		expect(screen.getByLabelText('Format')).toHaveValue('pauper');
+	});
+
+	it('searches with new filters from beside the list', async () => {
+		renderApp('/history', fakeApi({ signedIn: true }));
+		const user = userEvent.setup();
+		const search = await screen.findByRole('button', { name: 'Search with these' });
+		await user.click(screen.getByRole('button', { name: 'Creature' }));
+
+		// Without words there is nothing to search for yet.
+		await user.click(search);
+		expect(window.location.pathname).toBe('/history');
+		const box = screen.getByLabelText('Describe the card');
+		expect(box).toHaveFocus();
+
+		await user.type(box, 'tokens');
+		await user.click(search);
+		await waitFor(() => expect(window.location.pathname).toBe('/search'));
+		expect(screen.getByRole('button', { name: 'Creature' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
 	});
 
 	it('can try again after a failure', async () => {
@@ -126,6 +157,7 @@ describe('past search', () => {
 		expect(within(screen.getByRole('table')).getAllByRole('checkbox')).toHaveLength(3);
 		await waitFor(() => expect(screen.getByLabelText('Format')).toHaveValue('pauper'));
 		expect(screen.getByLabelText('Describe the card')).toHaveValue('Search abc');
+		expect(screen.getByText(/This search ran with these filters: Pauper\./)).toBeInTheDocument();
 		expect(await screen.findByText('Sorceries')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: /All searches/ })).toHaveAttribute('href', '/history');
 

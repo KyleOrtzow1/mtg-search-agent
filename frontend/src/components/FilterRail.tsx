@@ -13,15 +13,21 @@ import {
 	toggle,
 } from '../lib/filters';
 import { useSearchContext } from '../search/SearchProvider';
+import { focusSearchBox } from '../search/focusSearchBox';
 import type { Format } from '../types/generated';
 import { MANA_ICONS } from './ManaText';
 
 /** The search filters down the left side, folded up above the page in narrow windows. */
 export default function FilterRail() {
-	const { filters, updateFilters: onChange } = useSearchContext();
+	const { filters, updateFilters: onChange, query, runSearch, isSearching } = useSearchContext();
 	const [isOpen, setIsOpen] = useState(false);
 	const id = useId();
 	const { colors, cardTypes, colorFilterMode, format, maxCmc } = normalizeFilters(filters);
+
+	function search() {
+		if (query.trim()) runSearch(query);
+		else focusSearchBox();
+	}
 
 	return (
 		<aside aria-label="Filters" className={cx('rail', isOpen && 'is-open')}>
@@ -32,10 +38,11 @@ export default function FilterRail() {
 				type="button"
 				onClick={() => setIsOpen((open) => !open)}
 			>
-				<b>Filters</b>
+				<b>Filters for next search</b>
 				<span>{describeFilters(filters) || 'None'}</span>
 			</button>
 			<div className="rail-fields" id={`${id}-fields`}>
+				<h2>Filters for your next search</h2>
 				<fieldset>
 					<legend>Colors</legend>
 					{COLORS.map((color) => (
@@ -108,6 +115,9 @@ export default function FilterRail() {
 						</option>
 					))}
 				</select>
+				<button className="button" disabled={isSearching} type="button" onClick={search}>
+					Search with these
+				</button>
 				{hasFilters(filters) && (
 					<button className="link" type="button" onClick={() => onChange(NO_FILTERS)}>
 						Clear filters

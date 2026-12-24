@@ -712,11 +712,11 @@ Search initiation happens over WebSocket, not REST.
 ### Key Components
 
 - **LandingPage**: Open to everyone. Large search box beside 12 sample cards that light up when they match what is typed and filtered. Signed-in users skip it and get the search page.
-- **AppShell**: On every other page, the search box stays at the top. Searches, new or saved, also have `FilterRail` on the left. The site name opens an empty search page.
+- **AppShell**: On every other page, the search box stays at the top. Searches, new or saved, and History also have `FilterRail` on the left. The site name opens an empty search page.
 - **SignInPrompt**: Pop-up that asks for Google sign-in, then carries on with what the visitor was doing.
 - **SearchPage**: The running or latest search, shown in a `ResultsWorkspace`. Before a search, it shows the last search with its top cards and links to earlier ones, or example searches when there are none.
 - **ResultsWorkspace**: The cards that fit, as a sortable table (score, name, cost, why it fits) or as pictures. The chosen card stays in view on the right while the list scrolls. During a search that place shows the card just found. A card can be opened large (`?card=<id>` in the address), and on phones a tap does so. Picked cards can be copied as a deck list. Shared by live and past searches.
-- **FilterRail / FilterBar**: Color, card type, mana cost and format, down the left of a search or in a row on the landing page. They fold behind a button in narrow windows. Edits are saved to user preferences and apply to the next search.
+- **FilterRail / FilterBar**: Color, card type, mana cost and format, down the left of a search or in a row on the landing page. They fold behind a button in narrow windows. Edits are saved to user preferences and apply to the next search, never to the cards on screen.
 - **SearchLog**: Closed drop-down listing the Scryfall queries of a live search. Past searches do not store their queries.
 - **HistoryPage / PastSearchPage**: Finished searches grouped by day, and the saved cards of one of them.
 

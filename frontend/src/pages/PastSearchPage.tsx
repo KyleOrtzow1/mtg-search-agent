@@ -4,6 +4,7 @@ import { ApiError, apiClient } from '../api/client';
 import LeftOutCards from '../components/LeftOutCards';
 import ResultsWorkspace from '../components/ResultsWorkspace';
 import { fromSavedResult } from '../lib/cards';
+import { describeFilters } from '../lib/filters';
 import { countOf, formatDayAndTime } from '../lib/format';
 import { useSearchContext } from '../search/SearchProvider';
 import type { EvalStats, SearchResultItem, SearchSessionSummary } from '../types/generated';
@@ -97,6 +98,7 @@ function PastSearchView({ sessionId }: { sessionId: string }) {
 
 	const session = past?.session;
 	const cards = past?.cards ?? [];
+	const ranWith = session && describeFilters(session.filters);
 
 	return (
 		<ResultsWorkspace
@@ -123,7 +125,10 @@ function PastSearchView({ sessionId }: { sessionId: string }) {
 			cards={cards}
 			details={
 				session ? (
-					<p className="log">Read {countOf(session.total_cards_evaluated, 'card')}</p>
+					<p className="log">
+						Read {countOf(session.total_cards_evaluated, 'card')}. This search ran with{' '}
+						{ranWith ? `these filters: ${ranWith}` : 'no filters'}.
+					</p>
 				) : (
 					!error && <p className="log">Loading</p>
 				)
