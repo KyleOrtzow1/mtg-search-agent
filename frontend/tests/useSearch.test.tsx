@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { sortCards } from '../src/components/ResultsTable';
 import { useSearch } from '../src/hooks/useSearch';
 import type { Card, CardResult, FilterState, ServerMessage } from '../src/types/generated';
 
@@ -111,7 +112,7 @@ describe('useSearch', () => {
 			websocketMock.emit({ type: 'search_started', max_loops: 5 });
 			websocketMock.emit({ type: 'loop_started', iteration: 1 });
 			websocketMock.emit({
-				type: 'scryfall_results',
+				type: 'cards_found',
 				total_returned: 1,
 				new_cards: 1,
 				cached: 0,
@@ -144,6 +145,31 @@ describe('useSearch', () => {
 		expect(result.current.cards[0]?.name).toBe('Chronos Weaver');
 	});
 
+	it('puts the final picks first, in the order the server ranked them', () => {
+		const { result } = renderHook(() => useSearch());
+		const [a, b, c] = [
+			makeCardResult({ id: 'a' }),
+			makeCardResult({ id: 'b' }),
+			makeCardResult({ id: 'c' }),
+		];
+
+		act(() => {
+			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
+			vi.runAllTimers();
+		});
+		act(() => {
+			websocketMock.emit({ type: 'search_started', max_loops: 6 });
+			websocketMock.emit({ type: 'evaluation_batch', results: [a, b, c] });
+			websocketMock.emit({ type: 'search_complete', top_cards: [c, b], total_loops: 1 });
+		});
+
+		expect(sortCards(result.current.cards, { field: 'score', reversed: false })).toMatchObject([
+			{ id: 'c' },
+			{ id: 'b' },
+			{ id: 'a' },
+		]);
+	});
+
 	it('accumulates stats across loops instead of replacing them with the latest loop payload', () => {
 		const { result } = renderHook(() => useSearch());
 
@@ -156,7 +182,7 @@ describe('useSearch', () => {
 			websocketMock.emit({ type: 'search_started', max_loops: 5 });
 			websocketMock.emit({ type: 'loop_started', iteration: 1 });
 			websocketMock.emit({
-				type: 'scryfall_results',
+				type: 'cards_found',
 				total_returned: 2,
 				new_cards: 2,
 				cached: 0,
@@ -221,7 +247,7 @@ describe('useSearch', () => {
 		act(() => {
 			websocketMock.emit({ type: 'loop_started', iteration: 2 });
 			websocketMock.emit({
-				type: 'scryfall_results',
+				type: 'cards_found',
 				total_returned: 3,
 				new_cards: 1,
 				cached: 2,
@@ -363,19 +389,19 @@ describe('useSearch', () => {
 			result.current.startSearch('dimir flash', DEFAULT_FILTERS);
 			vi.runAllTimers();
 			websocketMock.emit({ type: 'search_started', max_loops: 5 });
-			websocketMock.emit({ type: 'query_generated', query: 'o:flash', explanation: 'Flash.' });
+			websocketMock.emit({ type: 'query_generated', query: 'Cards with flash', explanation: 'Flash.' });
 			websocketMock.emit({
-				type: 'scryfall_results',
+				type: 'cards_found',
 				total_returned: 4,
 				new_cards: 3,
 				cached: 1,
 				cards: [makeCard()],
 			});
-			websocketMock.emit({ type: 'query_generated', query: 'kw:flash', explanation: 'Keyword.' });
+			websocketMock.emit({ type: 'query_generated', query: 'Flash enablers', explanation: 'Keyword.' });
 		});
 		expect(result.current.rounds).toEqual([
-			{ query: 'o:flash', explanation: 'Flash.', read: 3, fits: null },
-			{ query: 'kw:flash', explanation: 'Keyword.', read: null, fits: null },
+			{ query: 'Cards with flash', explanation: 'Flash.', read: 3, fits: null },
+			{ query: 'Flash enablers', explanation: 'Keyword.', read: null, fits: null },
 		]);
 	});
 

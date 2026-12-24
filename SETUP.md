@@ -42,7 +42,7 @@ Stand up the polyglot monorepo skeleton so that future work can focus purely on 
 | Database for tests | Real Postgres via `testcontainers` |
 | Test isolation | Transaction rollback with SAVEPOINTs (function-scoped) |
 | Config management | `pydantic-settings` (Pydantic v2) |
-| OpenAI client | Single shared `AsyncOpenAI`, injected via FastAPI `Depends` |
+| Model provider | OpenRouter, called with the shared `httpx.AsyncClient` |
 | Migrations | Alembic, configured for async (`asyncpg`) |
 | Scripts location | `backend/scripts/` (moved from repo root) |
 
@@ -162,7 +162,7 @@ backend/
     __init__.py
     main.py              # FastAPI app, /healthz endpoint only
     config.py            # pydantic-settings Settings class
-    dependencies.py      # get_settings, get_openai_client (stubs)
+    dependencies.py      # FastAPI dependencies
   tests/
     __init__.py
     conftest.py          # testcontainers Postgres fixture, SAVEPOINT session fixture
@@ -311,10 +311,10 @@ than editing the source defaults.
 
 **Evaluation concurrency**
 
-`evaluation_max_concurrency=30` is sized for a single vCPU. The semaphore
-limits in-flight OpenAI calls per search; raising it on a one-CPU host
+`decision_max_concurrency=20` is sized for a single vCPU. The semaphore
+limits in-flight judging calls per search; raising it on a one-CPU host
 inflates tail latency rather than throughput. Override via
-`EVALUATION_MAX_CONCURRENCY` once the host has more CPU.
+`DECISION_MAX_CONCURRENCY` once the host has more CPU.
 
 **Migrations**
 

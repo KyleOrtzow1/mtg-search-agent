@@ -5,9 +5,6 @@ instead of text. fal serves the same endpoint, models and request shape, so
 `decision_provider` in Settings switches between the two.
 """
 
-import asyncio
-import contextlib
-import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,11 +12,7 @@ import httpx
 
 from app.config import Settings
 from app.pricing import calculate_cost
-
-logger = logging.getLogger(__name__)
-
-_MAX_RETRY_DELAY_SECONDS = 30.0
-_MAX_ERROR_CHARS = 300
+from app.search.model_api import ModelAPIError, post_json
 
 
 @dataclass(frozen=True)
@@ -94,14 +87,6 @@ def _parse_answer(question: Question, raw: dict[str, Any]) -> dict[str, float] |
     return {value: float(probabilities.get(value, 0.0)) for value, _ in question.options}
 
 
-def _retry_delay(response: httpx.Response | None, attempt: int, settings: Settings) -> float:
-    delay = settings.evaluation_retry_backoff_seconds * (2 ** (attempt - 1))
-    if response is not None:
-        with contextlib.suppress(KeyError, ValueError):
-            delay = max(0.0, float(response.headers["retry-after"]))
-    return min(delay, _MAX_RETRY_DELAY_SECONDS)
-
-
 class DecisionClient:
     def __init__(self, http_client: httpx.AsyncClient, settings: Settings) -> None:
         self._http = http_client
@@ -119,40 +104,28 @@ class DecisionClient:
             "state": input_text,
             "questions": {q.name: q.to_payload() for q in questions},
         }
-        max_attempts = self._settings.evaluation_max_retries + 1
-        for attempt in range(1, max_attempts + 1):
-            response: httpx.Response | None = None
-            try:
-                response = await self._http.post(
-                    provider.url,
-                    json=payload,
-                    headers={
-                        "Authorization": f"{provider.auth_scheme} {self._settings.decision_api_key}"
-                    },
-                    timeout=self._settings.decision_timeout_seconds,
-                )
-                error = f"HTTP {response.status_code}: {response.text[:_MAX_ERROR_CHARS]}"
-            except httpx.TransportError as exc:
-                error = f"{type(exc).__name__}: {exc}"
-
-            if response is not None and response.is_success:
-                return self._parse(response, questions)
-
-            retryable = (
-                response is None or response.status_code == 429 or response.status_code >= 500
-            )
-            if not retryable or attempt == max_attempts:
-                raise DecisionError(f"Decision request failed: {error}")
-
-            delay = _retry_delay(response, attempt, self._settings)
-            logger.warning("Decision request failed (%s), retrying in %.2fs", error, delay)
-            await asyncio.sleep(delay)
-
-        raise AssertionError("unreachable")
-
-    def _parse(self, response: httpx.Response, questions: list[Question]) -> DecisionResponse:
         try:
-            body = response.json()
+            body = await post_json(
+                self._http,
+                provider.url,
+                headers={
+                    "Authorization": f"{provider.auth_scheme} {self._settings.decision_api_key}"
+                },
+                payload=payload,
+                timeout_seconds=self._settings.decision_timeout_seconds,
+                max_retries=self._settings.model_max_retries,
+                backoff_seconds=self._settings.model_retry_backoff_seconds,
+            )
+        except ModelAPIError as exc:
+            raise DecisionError(f"Decision request failed: {exc}") from exc
+        return self._parse(body, questions)
+
+    def _parse(
+        self,
+        body: Any,  # noqa: ANN401 - whatever JSON the provider sends
+        questions: list[Question],
+    ) -> DecisionResponse:
+        try:
             raw_answers = body["answers"]
             answers: dict[str, dict[str, float]] = {}
             for question in questions:

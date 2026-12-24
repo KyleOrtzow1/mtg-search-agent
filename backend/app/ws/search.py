@@ -8,7 +8,6 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
-from openai import AsyncOpenAI
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import InvalidTokenError, decode_refresh_token, hash_token_id
 from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import Settings, get_settings
-from app.dependencies import get_db, get_openai_client
+from app.dependencies import get_db
 from app.models import RefreshToken, User
 from app.schemas.card import CardResult
 from app.schemas.websocket import (
@@ -27,7 +26,6 @@ from app.schemas.websocket import (
     ServerMessage,
     StartSearchMessage,
 )
-from app.scryfall.client import ScryfallClient
 from app.search.orchestrator import SearchOrchestrator
 
 logger = logging.getLogger(__name__)
@@ -153,7 +151,6 @@ async def search_ws(
     websocket: WebSocket,
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
-    openai_client: Annotated[AsyncOpenAI, Depends(get_openai_client)],
 ) -> None:
     if not await _validate_origin(websocket, settings):
         return
@@ -168,8 +165,6 @@ async def search_ws(
         return
 
     registry: dict[UUID, ActiveSearchEntry] = websocket.app.state.active_searches
-    scryfall: ScryfallClient = websocket.app.state.scryfall
-    tags: list[str] = websocket.app.state.tags
 
     async def emit(msg: ServerMessage) -> None:
         with suppress(WebSocketDisconnect, RuntimeError):
@@ -216,13 +211,12 @@ async def search_ws(
 
     cancel_event = asyncio.Event()
     orchestrator = SearchOrchestrator(
-        scryfall_client=scryfall,
-        openai_client=openai_client,
+        card_store=websocket.app.state.card_store,
+        http_client=websocket.app.state.http,
         db=db,
         user_id=user.id,
         cancel_event=cancel_event,
         event_callback=emit,
-        tags=tags,
         settings=settings,
     )
 

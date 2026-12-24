@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 
 import httpx
+from app.cards.files import parse_card
 from app.schemas.card import Card
 from app.schemas.filters import FilterState
-from app.scryfall.client import _parse_card
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 EVALS_DIR = Path(__file__).resolve().parent
@@ -76,7 +76,7 @@ async def _fetch_cards(names: list[str], http: httpx.AsyncClient) -> dict[str, C
         )
         response.raise_for_status()
         for raw in response.json()["data"]:
-            found[raw["name"]] = _parse_card(raw)
+            found[raw["name"]] = parse_card(raw)
     return found
 
 

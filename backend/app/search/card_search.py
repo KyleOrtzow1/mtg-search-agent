@@ -1,0 +1,400 @@
+"""Search our own copy of the cards until no new card can break into the top results.
+
+Each round ranks every card in the game for free, has a decision model judge the most
+promising ones it hasn't seen, and then asks the writing model where else to look. The search
+stops when a round adds nothing to the top and a spot-check of overlooked cards agrees.
+"""
+
+import asyncio
+import logging
+import random
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from app.cards.embeddings import embed
+from app.cards.index import Angle, CardIndex, Scores, Vector, pick_cards
+from app.config import Settings
+from app.schemas.card import Card, CardResult
+from app.schemas.filters import FilterState
+from app.schemas.usage import LoopUsage, StageUsage
+from app.schemas.websocket import (
+    CardsFoundMessage,
+    DecisionMessage,
+    EvaluationBatchMessage,
+    EvaluationCompleteMessage,
+    EvaluationProgressMessage,
+    LoopStartedMessage,
+    QueryGeneratedMessage,
+    SearchCompleteMessage,
+    SearchStartedMessage,
+    ServerMessage,
+)
+from app.search.decision_client import DecisionClient, DecisionError, DecisionUsage
+from app.search.model_api import ModelAPIError
+from app.search.scorer import CardScore, Fit, rank_finalists, rate_quality, score_cards
+from app.search.stats import compute_stats
+from app.search.writer import JudgedCard, RoundReport, SearchWriter, fallback_angle
+
+logger = logging.getLogger(__name__)
+
+_REASONS_PER_CALL = 10
+_CARDS_SHOWN_TO_WRITER = 15
+
+_WAITING_REASON = {
+    Fit.does: "Does what you asked.",
+    Fit.helps: "Helps you do it.",
+    Fit.neither: "Doesn't do what you asked.",
+}
+
+
+@dataclass(frozen=True)
+class Judgment:
+    position: int  # In the card index
+    score: CardScore
+    quality: float  # 0 to 1, how good it is at the job. 0 if it doesn't fit.
+
+    @property
+    def fits(self) -> bool:
+        return self.score.fit is not Fit.neither
+
+    @property
+    def points(self) -> int:
+        """The 1 to 10 score shown on the site. Cards that only help stay in the lower half."""
+        if not self.fits:
+            return 1
+        if self.score.fit is Fit.does:
+            return round(6 + 4 * self.quality)
+        return round(2 + 3 * self.quality)
+
+    def to_result(self, points: int | None = None, reason: str | None = None) -> CardResult:
+        return CardResult(
+            **self.score.card.model_dump(),
+            power_score=self.points if points is None else points,
+            relevant=self.fits,
+            reasoning=reason or _WAITING_REASON[self.score.fit],
+        )
+
+
+def order_judgments(judgments: list[Judgment], does_before_helps: bool) -> list[Judgment]:
+    """Rough order of the cards that fit, best first."""
+    return sorted(
+        (j for j in judgments if j.fits),
+        key=lambda j: (
+            does_before_helps and j.score.fit is not Fit.does,
+            -j.quality * j.score.fit_score,
+            -j.score.fit_score,
+            j.score.card.name,
+        ),
+    )
+
+
+@dataclass
+class CardSearch:
+    index: CardIndex
+    judge: DecisionClient
+    writer: SearchWriter
+    settings: Settings
+    emit: Callable[[ServerMessage], Awaitable[None]]
+    cancel_event: asyncio.Event
+    # Filled in as the search runs, so a caller can keep partial results after a failure.
+    results: dict[str, CardResult] = field(default_factory=dict)
+    loop_usages: list[LoopUsage] = field(default_factory=list)
+    rounds_completed: int = 0
+
+    def __post_init__(self) -> None:
+        self._judged: dict[int, Judgment] = {}
+        self._angles: list[Angle] = []
+        self._rankings: list[Scores] = []
+        self._judge_usage = DecisionUsage()
+        self._judge_limit = asyncio.Semaphore(self.settings.decision_max_concurrency)
+
+    async def run(self, user_query: str, filters: FilterState) -> list[CardResult]:
+        try:
+            return await self._run(user_query, filters)
+        finally:
+            self._close_usage()
+
+    async def _run(self, user_query: str, filters: FilterState) -> list[CardResult]:
+        max_rounds = self.settings.card_search_max_rounds
+        await self.emit(SearchStartedMessage(max_loops=max_rounds))
+        allowed = self.index.filter_mask(filters)
+        pool = int(allowed.sum())
+        judge_all = pool <= self.settings.card_search_judge_all_limit
+
+        for number in range(1, max_rounds + 1):
+            if self.cancel_event.is_set():
+                break
+            await self.emit(LoopStartedMessage(iteration=number))
+            before = self._top_positions()
+
+            if judge_all:
+                chosen = [int(i) for i in np.flatnonzero(allowed)]
+                name, detail = "Every card your filters allow", f"{pool} cards"
+            else:
+                angles = await self._next_angles(user_query, filters)
+                chosen = await self._rank(angles, allowed, first=number == 1)
+                name = "; ".join(a.name for a in angles)
+                detail = f"Ranked {pool} cards"
+            await self.emit(QueryGeneratedMessage(query=name, explanation=detail))
+            new = await self._judge_round(user_query, chosen, pool)
+            self.rounds_completed = number
+
+            entered = len(self._top_positions() - before)
+            done = judge_all or (number > 1 and entered == 0) or not new
+            if done and not judge_all and not self.cancel_event.is_set():
+                sample = self._spot_check_sample(allowed)
+                await self._judge_cards(user_query, sample)
+                entered = len(self._top_positions() - before)
+                done = entered == 0
+
+            done = done or number == max_rounds
+            await self.emit(
+                DecisionMessage(
+                    should_continue=not done,
+                    reasoning=f"{entered} new cards reached the top "
+                    f"{self.settings.card_search_top_size}.",
+                )
+            )
+            if done:
+                break
+            self._close_usage()
+
+        top = await self._finish(user_query)
+        if not self.cancel_event.is_set():
+            await self.emit(SearchCompleteMessage(top_cards=top, total_loops=self.rounds_completed))
+        return top
+
+    # --- Finding cards ---
+
+    async def _next_angles(self, user_query: str, filters: FilterState) -> list[Angle]:
+        try:
+            if not self._angles:
+                angles = await self.writer.plan(user_query, filters)
+                # The player's own words always get a turn, in case the plan misreads them.
+                angles.append(fallback_angle(user_query))
+            else:
+                angles = await self.writer.rethink(user_query, filters, self._report())
+        except ModelAPIError as exc:
+            logger.warning("Could not write search angles: %s", exc)
+            angles = [] if self._angles else [fallback_angle(user_query)]
+        self._angles += angles
+        return angles
+
+    def _report(self) -> RoundReport:
+        best = self._ordered()[:_CARDS_SHOWN_TO_WRITER]
+        misses = sorted(
+            (j for j in self._judged.values() if not j.fits), key=lambda j: -j.score.fit_score
+        )
+        return RoundReport(
+            tried=self._angles,
+            best=[j.score.card for j in best],
+            misses=[j.score.card for j in misses[:_CARDS_SHOWN_TO_WRITER]],
+        )
+
+    async def _rank(self, angles: list[Angle], allowed: np.ndarray, first: bool) -> list[int]:
+        """Rank every card for these angles, then pick the best ones not judged yet."""
+        vectors = await self._vectors([a.meaning for a in angles])
+        rankings = await asyncio.to_thread(
+            lambda: [
+                self.index.rank_angle(a, v, allowed) for a, v in zip(angles, vectors, strict=True)
+            ]
+        )
+        self._rankings += rankings
+        # Earlier angles keep counting, so cards they ranked just out of reach get their turn.
+        candidates = [*self._rankings, *self._similar_to_winners(allowed)]
+        limit = (
+            self.settings.card_search_first_round_cards
+            if first
+            else self.settings.card_search_round_cards
+        )
+        return self._pick_unjudged(candidates, limit)
+
+    async def _vectors(self, meanings: list[str]) -> list[Vector | None]:
+        wanted = [m for m in meanings if m]
+        if self.index.vectors is None or not wanted:
+            return [None] * len(meanings)
+        try:
+            rows = iter(await embed(wanted, self.writer.http, self.settings))
+        except ModelAPIError as exc:
+            logger.warning("Could not embed the search, so skipping meaning: %s", exc)
+            return [None] * len(meanings)
+        return [next(rows) if m else None for m in meanings]
+
+    def _similar_to_winners(self, allowed: np.ndarray) -> list[Scores]:
+        if self.index.vectors is None:
+            return []
+        winners = self._ordered()[:5]
+        return [self.index.rank_similar(self.index.vectors[j.position], allowed) for j in winners]
+
+    def _pick_unjudged(self, rankings: list[Scores], limit: int) -> list[int]:
+        seen = np.fromiter(self._judged, dtype=np.int64, count=len(self._judged))
+        open_rankings: list[Scores] = []
+        for ranking in rankings:
+            copy = ranking.copy()
+            copy[seen] = 0
+            open_rankings.append(copy)
+        return pick_cards(open_rankings, limit)
+
+    def _spot_check_sample(self, allowed: np.ndarray) -> list[int]:
+        """Random cards the search passed over: half were ranked low, half never matched."""
+        size = self.settings.card_search_spot_check_cards
+        matched = np.sum(self._rankings, axis=0) > 0
+        left = allowed.copy()
+        left[list(self._judged)] = False
+        ranked_low = [int(i) for i in np.flatnonzero(left & matched)]
+        unmatched = [int(i) for i in np.flatnonzero(left & ~matched)]
+        half = min(size // 2, len(ranked_low))
+        return random.sample(ranked_low, half) + random.sample(
+            unmatched, min(size - half, len(unmatched))
+        )
+
+    # --- Judging cards ---
+
+    async def _judge_round(self, user_query: str, chosen: list[int], pool: int) -> int:
+        cards = [self.index.cards[i] for i in chosen]
+        await self.emit(
+            CardsFoundMessage(
+                total_returned=pool, new_cards=len(cards), cached=len(self._judged), cards=cards
+            )
+        )
+        new = await self._judge_cards(user_query, chosen, report_progress=True)
+        if chosen and not new and not self.cancel_event.is_set():
+            raise DecisionError("The decision model could not judge any card this round")
+
+        stats = compute_stats(
+            [j.to_result() for j in new],
+            total_returned=pool,
+            cache_hit_count=len(self._judged) - len(new),
+        )
+        await self.emit(EvaluationCompleteMessage(stats=stats))
+        return len(new)
+
+    async def _judge_cards(
+        self, user_query: str, chosen: list[int], report_progress: bool = False
+    ) -> list[Judgment]:
+        size = self.settings.decision_cards_per_call
+        read = 0
+
+        async def _judge(batch: list[int]) -> list[Judgment]:
+            nonlocal read
+            async with self._judge_limit:
+                if self.cancel_event.is_set():
+                    return []
+                judgments = await self._judge_batch(user_query, batch)
+            for judgment in judgments:
+                self._judged[judgment.position] = judgment
+                self.results[judgment.score.card.id] = judgment.to_result()
+            read += len(batch)
+            await self.emit(EvaluationBatchMessage(results=[j.to_result() for j in judgments]))
+            if report_progress:
+                await self.emit(
+                    EvaluationProgressMessage(cards_evaluated=read, total_cards=len(chosen))
+                )
+            return judgments
+
+        batches = [chosen[i : i + size] for i in range(0, len(chosen), size)]
+        return [j for js in await asyncio.gather(*[_judge(b) for b in batches]) for j in js]
+
+    async def _judge_batch(self, user_query: str, batch: list[int]) -> list[Judgment]:
+        """Judge fit for a few cards, then rate only the ones that fit."""
+        cards: dict[str, int] = {self.index.cards[i].id: i for i in batch}
+        found: list[Card] = [self.index.cards[i] for i in batch]
+        scored = await score_cards(user_query, found, [], self.judge, self.settings)
+        self._judge_usage += scored.usage
+
+        fitting = [s for s in scored.scores if s.fit is not Fit.neither]
+        qualities = [0.5] * len(fitting)
+        if fitting:
+            try:
+                qualities, usage = await rate_quality(user_query, fitting, self.judge)
+                self._judge_usage += usage
+            except DecisionError as exc:
+                logger.warning("Could not rate %d cards: %s", len(fitting), exc)
+        quality = {s.card.id: q for s, q in zip(fitting, qualities, strict=True)}
+        return [Judgment(cards[s.card.id], s, quality.get(s.card.id, 0.0)) for s in scored.scores]
+
+    def _ordered(self) -> list[Judgment]:
+        return order_judgments(list(self._judged.values()), self.settings.ranking_does_before_helps)
+
+    def _top_positions(self) -> set[int]:
+        return {j.position for j in self._ordered()[: self.settings.card_search_top_size]}
+
+    # --- Final order and reasons ---
+
+    async def _finish(self, user_query: str) -> list[CardResult]:
+        finalists = self._ordered()[: self.settings.ranking_finalists]
+        if not finalists:
+            return []
+        if self.cancel_event.is_set():
+            return [self.results[j.score.card.id] for j in finalists]
+
+        ranking = await rank_finalists(
+            user_query, [j.score for j in finalists], self.judge, self.settings
+        )
+        self._judge_usage += ranking.usage
+        by_id = {j.score.card.id: j for j in finalists}
+        ranked = [by_id[s.card.id] for s in ranking.ranked]
+        # Hand out the same points again in the final order, so the two never disagree.
+        points = sorted((j.points for j in finalists), reverse=True)
+
+        def show(reasons: dict[str, str]) -> list[CardResult]:
+            shown = [
+                j.to_result(p, reasons.get(j.score.card.id))
+                for j, p in zip(ranked, points, strict=True)
+            ]
+            self.results.update({r.id: r for r in shown})
+            return shown
+
+        await self.emit(EvaluationBatchMessage(results=show({})))
+        top = show(await self._explain(user_query, ranked))
+        await self.emit(EvaluationBatchMessage(results=top))
+        return top
+
+    async def _explain(self, user_query: str, ranked: list[Judgment]) -> dict[str, str]:
+        async def _explain_some(some: list[Judgment]) -> dict[str, str]:
+            try:
+                return await self.writer.explain(
+                    user_query, [JudgedCard(j.score.card, j.score.fit) for j in some]
+                )
+            except ModelAPIError as exc:
+                logger.warning("Could not write reasons for %d cards: %s", len(some), exc)
+                return {}
+
+        parts = [
+            ranked[i : i + _REASONS_PER_CALL] for i in range(0, len(ranked), _REASONS_PER_CALL)
+        ]
+        replies = await asyncio.gather(*[_explain_some(p) for p in parts])
+        return {card_id: reason for reply in replies for card_id, reason in reply.items()}
+
+    # --- Cost ---
+
+    def _close_usage(self) -> None:
+        """Record what was spent since the last call as one round."""
+        judged, self._judge_usage = self._judge_usage, DecisionUsage()
+        stages = [
+            self.writer.take_usage(),
+            StageUsage(
+                stage_name="evaluation",
+                model=self.settings.decision_model,
+                prompt_tokens=judged.input_tokens,
+                completion_tokens=0,
+                total_tokens=judged.input_tokens,
+                cached_tokens=judged.cached_tokens,
+                cost_usd=judged.cost_usd,
+                call_count=judged.call_count,
+            ),
+        ]
+        prompt = sum(s.prompt_tokens for s in stages)
+        completion = sum(s.completion_tokens for s in stages)
+        self.loop_usages.append(
+            LoopUsage(
+                loop_number=len(self.loop_usages) + 1,
+                stages=stages,
+                total_prompt_tokens=prompt,
+                total_completion_tokens=completion,
+                total_tokens=prompt + completion,
+                total_cost_usd=sum(s.cost_usd for s in stages),
+            )
+        )

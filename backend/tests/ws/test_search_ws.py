@@ -2,7 +2,7 @@
 Integration tests for the /ws/search WebSocket endpoint.
 
 All tests use FakeOrchestrator (via the fake_orchestrator fixture) so no real
-OpenAI or Scryfall calls are made. The real Postgres container is used for
+model or Scryfall calls are made. The real Postgres container is used for
 user/session persistence.
 """
 

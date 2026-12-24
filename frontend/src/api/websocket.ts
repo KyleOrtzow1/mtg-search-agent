@@ -9,7 +9,7 @@ const KNOWN_SERVER_MESSAGE_TYPES = new Set([
 	'search_started',
 	'loop_started',
 	'query_generated',
-	'scryfall_results',
+	'cards_found',
 	'evaluation_progress',
 	'evaluation_batch',
 	'evaluation_complete',

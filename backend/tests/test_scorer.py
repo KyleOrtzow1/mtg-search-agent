@@ -26,7 +26,7 @@ def _settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
         _TEST_JWT_SECRET_SETTING: "x" * 32,
         "decision_model": "typesafe/jev-1.16",
-        "evaluation_retry_backoff_seconds": 0,
+        "model_retry_backoff_seconds": 0,
     }
     return Settings(**(base | overrides))  # pyright: ignore[reportArgumentType]
 

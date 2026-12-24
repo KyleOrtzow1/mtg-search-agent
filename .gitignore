@@ -47,6 +47,9 @@ Desktop.ini
 # Model comparison cache and results
 backend/evals/.cache/
 
+# Our copy of the cards, downloaded from Scryfall
+backend/data/cards/
+
 # Logs
 *.log
 logs/

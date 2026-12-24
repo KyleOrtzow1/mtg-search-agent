@@ -46,6 +46,14 @@ _COMPARE_OPTIONS = (
     ("same", "They are about equally good for this search."),
 )
 
+_QUALITY_OPTIONS = (
+    ("best", "Among the very best cards for this: cheap to cast for what it does, or does extra."),
+    ("strong", "A strong choice for this, with only small drawbacks."),
+    ("fair", "Works, but costs more mana, does less or is less reliable than better options."),
+    ("poor", "A weak or clunky way to do this. Players would rarely choose it."),
+)
+_QUALITY_VALUES = {"best": 1.0, "strong": 0.67, "fair": 0.33, "poor": 0.0}
+
 # Stands in for a comparison that failed, so neither card gains from it.
 _NO_PREFERENCE = {"first": 0.0, "second": 0.0, "same": 1.0}
 
@@ -201,6 +209,37 @@ async def score_cards(
         unscored=[c for r in results for c in r.unscored],
         usage=sum((r.usage for r in results), DecisionUsage()),
     )
+
+
+async def rate_quality(
+    user_query: str, scores: list[CardScore], client: DecisionClient
+) -> tuple[list[float], DecisionUsage]:
+    """Rate how good each card is at the job, 0 to 1, in one request.
+
+    This gives a rough order cheaply. `rank_finalists` settles the order at the top. A card the
+    model won't rate gets a middling value.
+    """
+    questions = [
+        Question(
+            name=f"c{number}_quality",
+            instructions=(
+                f"How good is Card {number} ({score.card.name}) for this search, compared with "
+                "every other Magic card that could do the job? Ignore what cards cost in money."
+            ),
+            options=_QUALITY_OPTIONS,
+        )
+        for number, score in enumerate(scores, start=1)
+    ]
+    response = await client.ask(build_input(user_query, [s.card for s in scores]), questions)
+    qualities: list[float] = []
+    for question in questions:
+        answer = response.answers.get(question.name)
+        qualities.append(
+            0.5
+            if answer is None
+            else sum(_QUALITY_VALUES[level] * p for level, p in answer.items())
+        )
+    return qualities, response.usage
 
 
 def _fit_group(score: CardScore, does_before_helps: bool) -> int:

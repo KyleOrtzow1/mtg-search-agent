@@ -8,18 +8,9 @@ class ModelPricing:
     output_per_million_tokens: float  # USD, completion tokens
 
 
-# Update rates: https://platform.openai.com/api/pricing
+# Update rates: https://openrouter.ai/models
 PRICING: dict[str, ModelPricing] = {
-    "gpt-5.4": ModelPricing(
-        input_per_million_tokens=2.50,
-        cached_per_million_tokens=0.25,
-        output_per_million_tokens=15.00,
-    ),
-    "gpt-5.4-nano": ModelPricing(
-        input_per_million_tokens=0.20,
-        cached_per_million_tokens=0.02,
-        output_per_million_tokens=1.25,
-    ),
+    "deepseek/deepseek-v4.1-flash-1214": ModelPricing(0.012, 0.012, 0.12),
     # Decision models: only input is billed. Rates read from OpenRouter's model list on
     # 2026-12-24. Used for estimates; real runs use the cost OpenRouter reports.
     "typesafe/jev-1.16": ModelPricing(0.021, 0.021, 0.0),
@@ -37,7 +28,7 @@ def calculate_cost(
     completion_tokens: int,
     cached_tokens: int = 0,
 ) -> float:
-    """Calculate USD cost for an OpenAI API call.
+    """Calculate USD cost for a model call.
 
     Cached prompt tokens are billed at a reduced rate (prompt caching discount).
     Raises ValueError for unknown models — a search must not run if cost cannot be tracked.

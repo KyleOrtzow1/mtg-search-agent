@@ -4,3 +4,5 @@ __pycache__
 .git
 .pytest_cache
 .ruff_cache
+data/cards
+evals/.cache

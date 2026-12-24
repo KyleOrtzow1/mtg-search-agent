@@ -21,12 +21,16 @@ services:
       target: dev
     environment:
       DATABASE_URL: postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@db:5432/mtg_search
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       JWT_SECRET: ${JWT_SECRET}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       BETA_WHITELIST_EMAILS: ${BETA_WHITELIST_EMAILS:-}
+      DECISION_API_KEY: ${DECISION_API_KEY:-}
+      DECISION_MODEL: ${DECISION_MODEL:-google/gemini-decision-2}
+      CARD_DATA_DIR: /var/lib/mtg-cards
+    volumes:
+      - carddata:/var/lib/mtg-cards
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -69,3 +73,4 @@ services:
 
 volumes:
   pgdata:
+  carddata:

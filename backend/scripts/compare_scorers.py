@@ -3,10 +3,9 @@
 Usage, from backend/:
     uv run python scripts/compare_scorers.py --estimate
     uv run python scripts/compare_scorers.py
-    uv run python scripts/compare_scorers.py --models typesafe/jev-1.16 current
+    uv run python scripts/compare_scorers.py --models typesafe/jev-1.16
 
 Needs an OpenRouter key as DECISION_API_KEY in the repository's top-level .env.
-"current" is the scorer the live site uses today and needs OPENAI_API_KEY.
 This makes paid API calls. --estimate prints the expected cost and makes none.
 """
 
@@ -20,7 +19,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import httpx
-from openai import AsyncOpenAI
 
 _backend_dir = Path(__file__).resolve().parent.parent
 if str(_backend_dir) not in sys.path:
@@ -39,7 +37,6 @@ from app.config import Settings, get_settings  # noqa: E402
 from app.pricing import PRICING, calculate_cost  # noqa: E402
 from app.schemas.card import Card  # noqa: E402
 from app.search.decision_client import DecisionClient  # noqa: E402
-from app.search.evaluator import evaluate_batch  # noqa: E402
 from app.search.scorer import (  # noqa: E402
     Fit,
     build_input,
@@ -51,9 +48,7 @@ from app.search.scorer import (  # noqa: E402
 from evals.dataset import EVALS_DIR, TestSearch, load_cards, load_searches  # noqa: E402
 from evals.metrics import SearchMetrics, measure, summarize  # noqa: E402
 
-CURRENT = "current"
 DEFAULT_MODELS = [
-    CURRENT,
     "typesafe/jev-1.16",
     "openai/gpt-6-luna-decisions",
     "google/gemini-decision-2",
@@ -90,31 +85,6 @@ async def _run_decision_model(
         ranked=[s.card.name for s in ranking.ranked],
         unscored=[c.name for c in scored.unscored],
         cost_usd=scored.usage.cost_usd + ranking.usage.cost_usd,
-        seconds=time.monotonic() - start,
-    )
-
-
-async def _run_current(
-    search: TestSearch, cards: list[Card], openai: AsyncOpenAI, settings: Settings
-) -> Outcome:
-    """Today's scorer. It has no "helps", so every relevant card counts as "does"."""
-    start = time.monotonic()
-    size = settings.evaluation_batch_size
-    batches = [cards[i : i + size] for i in range(0, len(cards), size)]
-    results = await asyncio.gather(
-        *[evaluate_batch(b, search.query, openai, settings) for b in batches]
-    )
-    names = {c.id: c.name for c in cards}
-    evaluations = {names[e.card_id]: e for evs, _ in results for e in evs if e.card_id in names}
-    kept = [name for name, e in evaluations.items() if e.relevant]
-    ranked = sorted(kept, key=lambda name: -evaluations[name].power_score)
-    return Outcome(
-        search_id=search.id,
-        predicted={n: Fit.does if e.relevant else Fit.neither for n, e in evaluations.items()},
-        by_fit=ranked,
-        ranked=ranked,
-        unscored=[c.name for c in cards if c.name not in evaluations],
-        cost_usd=sum(usage.cost_usd for _, usage in results),
         seconds=time.monotonic() - start,
     )
 
@@ -163,25 +133,21 @@ async def main() -> int:
 
     settings = get_settings()
     searches = load_searches()[: args.limit]
-    decision_models = [m for m in args.models if m != CURRENT]
 
     async with httpx.AsyncClient(timeout=30.0) as http:
         cards = await load_cards(searches, http)
 
         if args.estimate:
             print(f"{len(searches)} searches, {sum(len(s.card_names) for s in searches)} labels")
-            for model in decision_models:
+            for model in args.models:
                 if model not in PRICING:
                     print(f"  {model}: no price in app/pricing.py")
                     continue
                 print(f"  {model}: about ${_estimate_cost(model, searches, cards):.4f}")
             return 0
 
-        if decision_models and not settings.decision_api_key:
+        if not settings.decision_api_key:
             print("Set DECISION_API_KEY in .env to test decision models.", file=sys.stderr)
-            return 1
-        if CURRENT in args.models and not settings.openai_api_key:
-            print("Set OPENAI_API_KEY in .env, or leave out 'current'.", file=sys.stderr)
             return 1
 
         report: dict[str, list[dict[str, object]]] = {}
@@ -190,13 +156,9 @@ async def main() -> int:
             # One search at a time, so the timings match a single visitor's wait.
             for search in searches:
                 pool = [cards[name] for name in sorted(search.card_names)]
-                if model == CURRENT:
-                    async with AsyncOpenAI(api_key=settings.openai_api_key) as openai:
-                        outcomes.append(await _run_current(search, pool, openai, settings))
-                else:
-                    model_settings = settings.model_copy(update={"decision_model": model})
-                    client = DecisionClient(http, model_settings)
-                    outcomes.append(await _run_decision_model(search, pool, client, model_settings))
+                model_settings = settings.model_copy(update={"decision_model": model})
+                client = DecisionClient(http, model_settings)
+                outcomes.append(await _run_decision_model(search, pool, client, model_settings))
                 if len(outcomes) == 1 and len(outcomes[0].unscored) == len(pool):
                     # A bad key, no credit or an unavailable model would fail every search.
                     outcomes.clear()

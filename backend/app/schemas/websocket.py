@@ -23,12 +23,12 @@ class LoopStartedMessage(BaseModel):
 
 class QueryGeneratedMessage(BaseModel):
     type: Literal["query_generated"] = "query_generated"
-    query: str
+    query: str  # In words, what this round looks for
     explanation: str
 
 
-class ScryfallResultsMessage(BaseModel):
-    type: Literal["scryfall_results"] = "scryfall_results"
+class CardsFoundMessage(BaseModel):
+    type: Literal["cards_found"] = "cards_found"
     total_returned: int
     new_cards: int
     cached: int
@@ -82,7 +82,7 @@ ServerMessage = Annotated[
     SearchStartedMessage
     | LoopStartedMessage
     | QueryGeneratedMessage
-    | ScryfallResultsMessage
+    | CardsFoundMessage
     | EvaluationProgressMessage
     | EvaluationBatchMessage
     | EvaluationCompleteMessage
