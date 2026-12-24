@@ -40,11 +40,23 @@ _FIT_OPTIONS = (
     (Fit.neither.value, "The card neither does it nor clearly helps."),
 )
 
-_COMPARE_OPTIONS = (
-    ("first", "The first card is better for this search."),
-    ("second", "The second card is better for this search."),
-    ("same", "They are about equally good for this search."),
+# Said once per request, because the questions repeat for every card or pair and cost far more.
+_QUALITY_GUIDE = (
+    "Rate how good each card is for this search, compared with every other Magic card that could "
+    "do the job. Ignore what cards cost in money."
 )
+_COMPARE_GUIDE = (
+    "Compare the cards in pairs. The better card for this search does the job for less mana, "
+    "gives something extra, or works more reliably. Ignore what cards cost in money."
+)
+
+_QUALITY_OPTIONS = (
+    ("best", "Among the very best cards for this: cheap to cast for what it does, or does extra."),
+    ("strong", "A strong choice for this, with only small drawbacks."),
+    ("fair", "Works, but costs more mana, does less or is less reliable than better options."),
+    ("poor", "A weak or clunky way to do this. Players would rarely choose it."),
+)
+_QUALITY_VALUES = {"best": 1.0, "strong": 0.67, "fair": 0.33, "poor": 0.0}
 
 # Stands in for a comparison that failed, so neither card gains from it.
 _NO_PREFERENCE = {"first": 0.0, "second": 0.0, "same": 1.0}
@@ -70,6 +82,11 @@ class CardScore:
     def fit_score(self) -> float:
         """0 to 1. Helping counts for half as much as doing."""
         return self.does + 0.5 * self.helps
+
+    @property
+    def certainty(self) -> float:
+        """0 to 1. How sure the model was that the card does the job, or at least helps."""
+        return self.does if self.fit is Fit.does else self.does + self.helps
 
 
 @dataclass(frozen=True)
@@ -106,11 +123,13 @@ def describe_card(card: Card) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def build_input(user_query: str, cards: list[Card]) -> str:
+def build_input(user_query: str, cards: list[Card], guide: str = "") -> str:
     parts = [
         "Magic: The Gathering cards found for a player's search.",
         f'Search: "{user_query}"',
     ]
+    if guide:
+        parts.append(guide)
     parts += [f"[Card {i}]\n{describe_card(card)}" for i, card in enumerate(cards, start=1)]
     return "\n\n".join(parts)
 
@@ -203,6 +222,36 @@ async def score_cards(
     )
 
 
+async def rate_quality(
+    user_query: str, scores: list[CardScore], client: DecisionClient
+) -> tuple[list[float], DecisionUsage]:
+    """Rate how good each card is at the job, 0 to 1, in one request.
+
+    This gives a rough order cheaply. `rank_finalists` settles the order at the top. A card the
+    model won't rate gets a middling value.
+    """
+    questions = [
+        Question(
+            name=f"c{number}_quality",
+            instructions=f"How good is Card {number} ({score.card.name}) for this search?",
+            options=_QUALITY_OPTIONS,
+        )
+        for number, score in enumerate(scores, start=1)
+    ]
+    response = await client.ask(
+        build_input(user_query, [s.card for s in scores], _QUALITY_GUIDE), questions
+    )
+    qualities: list[float] = []
+    for question in questions:
+        answer = response.answers.get(question.name)
+        qualities.append(
+            0.5
+            if answer is None
+            else sum(_QUALITY_VALUES[level] * p for level, p in answer.items())
+        )
+    return qualities, response.usage
+
+
 def _fit_group(score: CardScore, does_before_helps: bool) -> int:
     """Cards in a lower group always rank first. Edit here to change the ranking rule."""
     if not does_before_helps:
@@ -221,13 +270,12 @@ def order_by_fit(scores: list[CardScore], does_before_helps: bool) -> list[CardS
 def _compare_question(name: str, first: tuple[int, Card], second: tuple[int, Card]) -> Question:
     return Question(
         name=name,
-        instructions=(
-            f"Which card is better for this search: first, Card {first[0]} ({first[1].name}), "
-            f"or second, Card {second[0]} ({second[1].name})? Better means it does the job for "
-            "less mana, gives something extra, or works more reliably. "
-            "Ignore what cards cost in money."
+        instructions="Which card is better?",
+        options=(
+            ("first", f"Card {first[0]} ({first[1].name})"),
+            ("second", f"Card {second[0]} ({second[1].name})"),
+            ("same", "About equal"),
         ),
-        options=_COMPARE_OPTIONS,
     )
 
 
@@ -254,7 +302,7 @@ async def rank_finalists(
 
     limit = settings.decision_max_questions_per_call
     chunks = [pairs[i : i + limit] for i in range(0, len(pairs), limit)]
-    input_text = build_input(user_query, [s.card for s in finalists])
+    input_text = build_input(user_query, [s.card for s in finalists], _COMPARE_GUIDE)
     semaphore = asyncio.Semaphore(settings.decision_max_concurrency)
 
     async def _compare(chunk: list[tuple[int, int]]) -> DecisionResponse | None:
@@ -281,7 +329,11 @@ async def rank_finalists(
         points[b].append(answer["second"] + 0.5 * answer["same"])
 
     complete = len(answers) == len(pairs)
-    quality = [sum(p) / len(p) if p else 0.0 for p in points]
+    # Being cheap or strong can't lift a card to the top if it may not even do the job.
+    quality = [
+        s.certainty * (sum(p) / len(p) if p else 0.0)
+        for s, p in zip(finalists, points, strict=True)
+    ]
     order = sorted(
         range(len(finalists)),
         key=lambda i: (groups[i], -quality[i], -finalists[i].fit_score, finalists[i].card.name),

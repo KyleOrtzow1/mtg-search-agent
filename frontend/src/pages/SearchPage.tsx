@@ -57,7 +57,7 @@ export default function SearchPage() {
 	let activity: string | null = null;
 	if (status === 'connecting') activity = 'Connecting';
 	else if (phase === 'generating') activity = 'Working out what to look for';
-	else if (phase === 'searching') activity = 'Searching Scryfall';
+	else if (phase === 'searching') activity = 'Looking for cards';
 	else if (phase === 'evaluating') {
 		activity = evalProgress
 			? `Read ${readCount} of ${countOf(search.cards.length, 'card')}`

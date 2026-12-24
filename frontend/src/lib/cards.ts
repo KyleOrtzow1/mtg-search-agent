@@ -51,11 +51,7 @@ export function manaCost(card: Pick<Card, 'mana_cost' | 'card_faces'>): string {
 }
 
 export function scryfallCardUrl(name: string): string {
-	return scryfallSearchUrl(`!"${name}"`);
-}
-
-export function scryfallSearchUrl(query: string): string {
-	return `https://scryfall.com/search?q=${encodeURIComponent(query)}`;
+	return `https://scryfall.com/search?q=${encodeURIComponent(`!"${name}"`)}`;
 }
 
 export function fromSavedResult(item: SearchResultItem, insertionIndex: number): ResultCardItem {

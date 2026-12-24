@@ -11,7 +11,7 @@ _VALID_JWT = "test-jwt-secret-thirty-two-bytes!!"
 _PROD_ORIGINS = ["https://app.example.com"]
 _PROD_KWARGS = dict(
     app_env="production",
-    openai_api_key="sk-test",
+    decision_api_key="sk-test",
     google_client_id="client-id",
     google_client_secret="client-secret",
     auth_cookie_secure=True,
@@ -64,9 +64,14 @@ class TestProductionValidation:
         s = Settings(**_PROD_KWARGS)  # type: ignore[arg-type]
         assert s.is_production is True
 
-    def test_rejects_empty_openai_api_key(self) -> None:
-        kwargs = {**_PROD_KWARGS, "openai_api_key": ""}
-        with pytest.raises(ValidationError, match="OPENAI_API_KEY"):
+    def test_rejects_empty_decision_api_key(self) -> None:
+        kwargs = {**_PROD_KWARGS, "decision_api_key": ""}
+        with pytest.raises(ValidationError, match="DECISION_API_KEY"):
+            Settings(**kwargs)  # type: ignore[arg-type]
+
+    def test_rejects_a_provider_that_cannot_run_every_model(self) -> None:
+        kwargs = {**_PROD_KWARGS, "decision_provider": "fal"}
+        with pytest.raises(ValidationError, match="DECISION_PROVIDER"):
             Settings(**kwargs)  # type: ignore[arg-type]
 
     def test_rejects_empty_google_client_id(self) -> None:
@@ -102,7 +107,7 @@ class TestProductionValidation:
     def test_all_violations_reported_together(self) -> None:
         kwargs = dict(
             app_env="production",
-            openai_api_key="",
+            decision_api_key="",
             google_client_id="",
             google_client_secret="",
             auth_cookie_secure=False,
@@ -112,7 +117,7 @@ class TestProductionValidation:
         with pytest.raises(ValidationError) as exc_info:
             Settings(**kwargs)  # type: ignore[arg-type]
         msg = str(exc_info.value)
-        assert "OPENAI_API_KEY" in msg
+        assert "DECISION_API_KEY" in msg
         assert "GOOGLE_CLIENT_ID" in msg
         assert "GOOGLE_CLIENT_SECRET" in msg
         assert "AUTH_COOKIE_SECURE" in msg
@@ -128,9 +133,9 @@ class TestDevelopmentPermissiveness:
     def _dev_settings(self, **kwargs: object) -> Settings:
         return Settings(app_env="development", jwt_secret=_VALID_JWT, **kwargs)  # type: ignore[call-arg]
 
-    def test_empty_openai_key_allowed_in_dev(self) -> None:
-        s = self._dev_settings(openai_api_key="")
-        assert s.openai_api_key == ""
+    def test_empty_decision_key_allowed_in_dev(self) -> None:
+        s = self._dev_settings(decision_api_key="")
+        assert s.decision_api_key == ""
 
     def test_empty_google_credentials_allowed_in_dev(self) -> None:
         s = self._dev_settings(google_client_id="", google_client_secret="")

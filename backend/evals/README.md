@@ -1,7 +1,7 @@
 # Test searches
 
-`searches.json` holds 41 searches with hand-labelled cards. They decide which model scores
-cards in the new search loop, and later show whether a change made results better or worse.
+`searches.json` holds 41 searches with hand-labelled cards. They decide which model judges
+cards, and show whether a change made results better or worse.
 
 Each search has:
 
@@ -9,7 +9,7 @@ Each search has:
 - `helps`: cards that don't do it but clearly help, such as a tutor that finds one
 - `neither`: tempting wrong answers, often strong cards that miss the point
 - `better`: `[winner, loser]` pairs where the first card should rank higher
-- `checks`: yes/no questions about each card. The query writer will produce these later.
+- `checks`: yes/no questions about each card.
 
 The labels are a first draft. Correct any you disagree with: they define what "best" means.
 "Better" never considers a card's price in money.
@@ -30,8 +30,19 @@ and add `DECISION_PROVIDER=fal`. `--models` takes any decision model on OpenRout
 
 Card text comes from Scryfall once and is cached in `evals/.cache/` with the results.
 
-These searches only test judging cards that were already found. They don't test finding them
-among every card in the game, which needs the local card index.
+This only tests judging cards that were already found.
+
+## Try the whole search
+
+```bash
+uv run python scripts/try_card_search.py --query "free sacrifice outlets"
+uv run python scripts/try_card_search.py --limit 5
+uv run python scripts/try_card_search.py --models typesafe/jev-1.16+google/gemini-decision-2 google/gemini-decision-2
+```
+
+Without `--query` it runs the test searches and reports how many labelled cards each one found.
+These are paid calls, and need an OpenRouter key. The first run also downloads and embeds the
+cards into `backend/data/cards/`.
 
 ## Change the ranking rule
 

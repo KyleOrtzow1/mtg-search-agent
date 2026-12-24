@@ -1,23 +1,22 @@
+import asyncio
+import logging
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-from pathlib import Path
+from contextlib import asynccontextmanager, suppress
 
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from openai import AsyncOpenAI
 
 from app.api.history import router as history_router
 from app.api.preferences import router as preferences_router
 from app.api.usage import router as usage_router
 from app.auth.router import router as auth_router
+from app.cards.store import CardStore
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
-from app.scryfall.client import ScryfallClient
-from app.scryfall.tag_search import load_tags
 from app.ws.search import router as ws_router
 
-_TAGS_FILE = Path(__file__).parent.parent / "data" / "tags.json"
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -26,16 +25,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     get_engine()
     app.state.active_searches = {}
 
-    async with (
-        httpx.AsyncClient(timeout=30.0) as http_client,
-        AsyncOpenAI(api_key=settings.openai_api_key) as openai_client,
-    ):
-        app.state.openai = openai_client
-        app.state.scryfall = ScryfallClient(http_client)
-        app.state.tags = await load_tags(http_client, _TAGS_FILE)
+    if not settings.decision_api_key:
+        logger.warning("DECISION_API_KEY is not set, so searches will fail")
+
+    async with httpx.AsyncClient(timeout=30.0) as http_client:
+        app.state.http = http_client
+        app.state.card_store = CardStore(http_client, settings)
+        card_refresh = asyncio.create_task(app.state.card_store.run())
         try:
             yield
         finally:
+            card_refresh.cancel()
+            with suppress(asyncio.CancelledError):
+                await card_refresh
             await dispose_engine()
 
 

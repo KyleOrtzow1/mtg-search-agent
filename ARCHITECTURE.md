@@ -2,13 +2,13 @@
 
 ## Overview
 
-A web application that converts natural language queries into Scryfall API searches, iteratively refining results using LLM-powered evaluation. Users describe what kind of Magic: The Gathering cards they want in plain English, and the system finds the most relevant, highest-quality cards through an intelligent search loop.
+A web application that finds the best Magic: The Gathering cards for a request in plain English. It searches its own copy of every card, so each round can rank the whole game for free and spend model calls only on the most promising cards.
 
 ### Key Principles
 
-- **LLM calls, not agents.** Use the OpenAI SDK directly with Pydantic structured outputs. No agent frameworks (no PydanticAI, LangChain, or LangGraph).
-- **Statistical feedback over vibes.** The refinement loop is driven by computed metrics, not vague LLM summaries.
-- **LLM-based stop/continue decisions.** No hard thresholds — an LLM reasons about whether the search is complete using stats + query context.
+- **Model calls, not agents.** Plain HTTP calls to OpenRouter with typed answers. No agent frameworks.
+- **Best in the game, not good enough.** A search stops when no new card can reach the top, never because it has found enough.
+- **Fit first, then quality.** Every card that does the job ranks above every card that only helps. Between cards that fit, less mana, extra value and general strength win. Card prices in money play no part.
 - **Designed for human-in-the-loop.** WebSocket-first architecture supports bidirectional communication, even though v1 only implements cancel.
 
 ---
@@ -21,12 +21,12 @@ A web application that converts natural language queries into Scryfall API searc
 | **Backend** | FastAPI (Python, async) |
 | **Database** | PostgreSQL |
 | **ORM** | SQLAlchemy (async) |
-| **LLM Provider** | OpenAI (raw SDK, structured outputs) |
+| **Models** | OpenRouter: a decision model, a writing model and embeddings |
 | **HTTP Client** | httpx (async) |
 | **Auth** | Google OAuth 2.0 |
 | **Real-time** | WebSocket |
 | **Containerization** | Docker + docker-compose |
-| **Tag Matching** | thefuzz (fuzzy string matching) |
+| **Card index** | numpy, in memory, saved to disk |
 
 ---
 
@@ -67,16 +67,20 @@ mtg-search-agent/
 │   │   │   ├── filters.py          # UserFilters (color, format, cmc)
 │   │   │   └── websocket.py        # WebSocket message types
 │   │   │
-│   │   ├── search/                 # Core search logic
-│   │   │   ├── orchestrator.py     # Main search loop
-│   │   │   ├── query_generator.py  # LLM: natural language -> Scryfall syntax
-│   │   │   ├── evaluator.py        # LLM: card relevance + power scoring
-│   │   │   ├── decision.py         # LLM: stop/continue decision
-│   │   │   └── stats.py            # Statistical computation module
+│   │   ├── cards/                  # Our own copy of the cards
+│   │   │   ├── store.py            # Download, save and refresh daily
+│   │   │   ├── files.py            # Read Scryfall's bulk files
+│   │   │   ├── index.py            # Rank every card by tags, words and meaning
+│   │   │   └── embeddings.py       # Embedding calls
 │   │   │
-│   │   ├── scryfall/               # Scryfall API integration
-│   │   │   ├── client.py           # Async httpx client with rate limiting
-│   │   │   └── tag_search.py       # Fuzzy tag matching tool
+│   │   ├── search/                 # Core search logic
+│   │   │   ├── orchestrator.py     # Runs one search and saves it
+│   │   │   ├── card_search.py      # The search loop
+│   │   │   ├── writer.py           # Writing model: where to look, and reasons
+│   │   │   ├── scorer.py           # Decision model: fit, quality, final order
+│   │   │   ├── decision_client.py  # Decision endpoint client
+│   │   │   ├── model_api.py        # Shared request and retry code
+│   │   │   └── stats.py            # Statistical computation module
 │   │   │
 │   │   ├── api/                    # REST API routes
 │   │   │   ├── search.py           # Search endpoints
@@ -86,10 +90,11 @@ mtg-search-agent/
 │   │   └── ws/                     # WebSocket handlers
 │   │       └── search.py           # Search progress streaming
 │   │
-│   ├── data/
-│   │   └── tags.json               # Static fallback tag list
+│   ├── data/                       # The card copy, not in git
+│   ├── evals/                      # Labelled test searches
 │   └── scripts/
-│       └── seed_admin.py           # Create initial admin user (dev setup)
+│       ├── compare_scorers.py  # Compare decision models
+│       └── try_card_search.py  # Run the whole search from the command line
 │
 ├── frontend/
 │   ├── Dockerfile
@@ -130,7 +135,7 @@ mtg-search-agent/
 │       │   ├── CardPicture.tsx      # A card's picture, or a drawing of it
 │       │   ├── CardHand.tsx         # Up to five cards held like a hand
 │       │   ├── LeftOutCards.tsx     # Cards read but judged not to fit
-│       │   ├── SearchLog.tsx        # Closed drop-down with the Scryfall queries
+│       │   ├── SearchLog.tsx        # Closed drop-down with what each round looked for
 │       │   ├── TextCard.tsx         # A card drawn from its text
 │       │   └── ManaText.tsx         # Text with mana symbols
 │       │
@@ -161,284 +166,78 @@ mtg-search-agent/
 
 All tunables live in `backend/app/config.py`, loaded from environment variables with sensible defaults.
 
-```python
-# LLM Models
-QUERY_GENERATOR_MODEL = "gpt-5.4"            # Query generation + stop/continue
-EVALUATION_MODEL = "gpt-5.4-nano"             # Card evaluation (high volume)
-
-# Search Loop
-MAX_SEARCH_LOOPS = 5                          # Hard cap on refinement iterations
-
-# Evaluation
-EVALUATION_BATCH_SIZE = 10                    # Cards per LLM batch
-EVALUATION_MAX_CONCURRENCY = 100              # Concurrent evaluation LLM calls
-MAX_EVALUATED_CARDS_PER_LOOP = 2000           # Max new cards evaluated per loop
-EVALUATION_MAX_RETRIES = 1                    # Retry attempts per evaluation batch
-EVALUATION_RETRY_BACKOFF_SECONDS = 1.0        # Base retry delay; Retry-After wins
-MAX_RESULTS_PER_SEARCH = 10000                # Max cards fetched from Scryfall
-
-# Scryfall
-SCRYFALL_RATE_LIMIT_MS = 100                  # Minimum ms between Scryfall requests
-SCRYFALL_MAX_PAGES = 10                       # Max pagination pages per query
-
-# Results
-TOP_CARDS_TO_DISPLAY = 10                     # Cards shown in final results
-
-# Tag Search
-TAG_FUZZY_THRESHOLD = 60                      # Minimum fuzzy match score (0-100)
-TAG_MAX_RESULTS = 10                          # Max tag suggestions per lookup
-```
+The search settings are grouped there by decision model, ranking, writing model, card copy and search loop.
 
 ---
 
 ## Core Architecture
 
-### The Search Loop
+### The card copy
+
+`app/cards/store.py` downloads Scryfall's daily `oracle_cards` and `oracle_tags` files, keeps every
+card that one of the supported formats has ever allowed, and builds an index in memory. A check
+runs every `CARD_REFRESH_HOURS`. Embeddings are saved, so only new or reworded cards are paid for.
+If embedding fails, searches still work on tags and words, and it tries again later.
+
+### The search loop
 
 ```
-User submits: natural language query + filters (color, format, cmc, etc.)
-                          |
-                          v
-              ┌───────────────────────┐
-              │   QUERY GENERATOR     │
-              │   (gpt-5.4-mini)      │
-              │                       │
-              │ Inputs:               │
-              │ - User query          │
-              │ - Fixed filters       │
-              │ - Previous queries    │
-              │ - Stats feedback      │
-              │                       │
-              │ Tool: tag_search      │
-              │                       │
-              │ Output: Scryfall      │
-              │ query syntax          │
-              └───────────┬───────────┘
-                          |
-                          v
-              ┌───────────────────────┐
-              │   FILTER INJECTION    │
-              │   (deterministic)     │
-              │                       │
-              │ Prepend user filters  │
-              │ to LLM-generated      │
-              │ query string          │
-              │ e.g. "ci<=wr cmc<=3"  │
-              │ + LLM query           │
-              └───────────┬───────────┘
-                          |
-                          v
-              ┌───────────────────────┐
-              │   SCRYFALL SEARCH     │
-              │   (async httpx)       │
-              │                       │
-              │ - Rate limited        │
-              │ - Paginated           │
-              │ - Max 500 results     │
-              └───────────┬───────────┘
-                          |
-                          v
-              ┌───────────────────────┐
-              │   CACHE CHECK         │
-              │   (deterministic)     │
-              │                       │
-              │ Separate new cards    │
-              │ from already-scored   │
-              │ cards                 │
-              └───────────┬───────────┘
-                          |
-                          v
-              ┌───────────────────────┐
-              │   CARD EVALUATOR      │
-              │   (gpt-5.4-nano)      │
-              │                       │
-              │ Parallel batches of   │
-              │ 10 cards              │
-              │                       │
-              │ Per card output:      │
-              │ - relevant: bool      │
-              │ - power_score: 1-10   │
-              │ - reasoning: string   │
-              └───────────┬───────────┘
-                          |
-                          v
-              ┌───────────────────────┐
-              │   STATS COMPUTATION   │
-              │   (deterministic)     │
-              │                       │
-              │ Compute metrics from  │
-              │ evaluation results    │
-              │ (see Stats Payload)   │
-              └───────────┬───────────┘
-                          |
-                          v
-              ┌───────────────────────┐
-              │   STOP/CONTINUE       │
-              │   DECISION            │
-              │   (gpt-5.4-mini)      │
-              │                       │
-              │ Inputs:               │
-              │ - Original query      │
-              │ - Stats payload       │
-              │ - Loop iteration #    │
-              │ - What changed since  │
-              │   last loop           │
-              │                       │
-              │ Output:               │
-              │ - continue: bool      │
-              │ - reasoning: string   │
-              │ - refinement_hints:   │
-              │   list[str]           │
-              └───────────┬───────────┘
-                          |
-                    ┌─────┴─────┐
-                    |           |
-                 CONTINUE      STOP
-                    |           |
-                    v           v
-              Loop back to    Return top
-              Query Generator cards ranked
-              with stats +    by power_score
-              hints           (relevant only)
+request + filters
+      |
+      v
+RANK      every allowed card is ranked by the newest angles, and by likeness to the cards that
+      |   already fit. No model calls except embedding the angles.
+      v
+JUDGE     the decision model labels the most promising unjudged cards "does", "helps" or
+      |   "neither", then rates how good the fitting ones are.
+      v
+AGAIN     back to RANK. The first round uses the player's own words.
+
+          Meanwhile the writing model, which is much slower, works in the background. It
+          first plans up to 6 angles: a meaning, rules-text wordings, tags, card names, and
+          limits such as card type or mana value. Each time its angles have been judged, it
+          sees the best cards and the near misses and writes new ones. Rounds in between go on
+          for as long as they bring new cards into the top 20.
+
+STOP      when the writing model's newest angles, after at least one rethink, add nothing to
+      |   the top 20 and neither do 60 random cards the search passed over. At most 10 rounds.
+      v
+FINISH    a more careful decision model checks the top 60 again, because the cheap one lets in
+          some cards that only look right. The top 40 are compared side by side for the final order, and the writing model
+          writes a short reason for each.
 ```
 
-### Stats Payload
+Likeness is learned from scratch in every search (`CardIndex.rank_learned`): which words, word
+pairs and tags the fitting cards share more than other cards do, plus their meaning. It costs
+nothing and finds cards that no angle described.
 
-Computed after each evaluation pass. Fed to both the stop/continue decision and the query generator.
+If the filters leave 1,500 cards or fewer, all of them are judged and there is no plan.
 
-```python
-class EvalStats(BaseModel):
-    # Volume metrics
-    total_returned: int           # Raw Scryfall result count
-    new_cards_evaluated: int      # Cards not previously in cache
-    cache_hit_count: int          # Cards already scored from prior loops
+### Models
 
-    # Relevance metrics
-    relevant_count: int           # Cards marked relevant=True
-    relevant_percentage: float    # relevant_count / total evaluated
+| Job | Model | Code |
+|---|---|---|
+| Judge which cards fit | `typesafe/jev-1.16` | `scorer.py`, `decision_client.py` |
+| Rate the cards that fit, check the best 60 again, order the top 40 | `google/gemini-decision-2` | `scorer.py`, `decision_client.py` |
+| Plan, rethink, write reasons | `deepseek/deepseek-v4.1-flash-1214` | `writer.py` |
+| Match by meaning | `openai/text-embedding-3-small` | `embeddings.py` |
 
-    # Score metrics (relevant cards only)
-    avg_score_relevant: float     # Average power score of relevant cards
-    avg_score_top_10_pct: float   # Average power score of top 10% relevant
-    score_distribution: dict      # {"1-3": n, "4-6": n, "7-10": n}
+One OpenRouter key, `DECISION_API_KEY`, pays for all of them.
 
-    # Card characteristic metrics (relevant cards only)
-    avg_cmc_relevant: float       # Average mana value
-    color_distribution: dict      # {"W": n, "U": n, "B": n, "R": n, "G": n, "C": n}
-    type_breakdown: dict          # {"Creature": n, "Instant": n, "Sorcery": n, ...}
-```
-
----
-
-## LLM Calls
-
-All LLM interactions use the OpenAI Python SDK with Pydantic structured outputs. No agent frameworks.
-
-### 1. Query Generator
-
-```python
-# Model: gpt-5.4-mini
-# Tool: tag_search (fuzzy matching against Scryfall tags)
-# Input: user query + filters context + previous queries + stats feedback
-# Output: structured Scryfall query syntax
-
-class GeneratedQuery(BaseModel):
-    query: str                    # Scryfall search syntax
-    explanation: str              # Why this query was chosen
-```
-
-**Prompt context includes:**
-- The user's natural language query
-- Fixed filters (already applied, do not duplicate in query)
-- List of previous queries tried this session
-- Stats from last evaluation (if not first loop)
-- Refinement hints from stop/continue decision (if not first loop)
-
-### 2. Card Evaluator
-
-```python
-# Model: gpt-5.4-nano
-# No tools
-# Input: card data + original user query
-# Output: batch of evaluations
-
-class CardEvaluation(BaseModel):
-    card_id: str
-    card_name: str
-    relevant: bool                # Does this card match the user's intent?
-    power_score: int              # 1-10, how good is this card FOR THIS QUERY
-    reasoning: str                # Brief explanation
-
-class BatchEvaluationResult(BaseModel):
-    evaluations: list[CardEvaluation]
-```
-
-**Evaluation criteria:**
-- `relevant`: Does this card match what the user asked for?
-- `power_score`: How good is this card *in the context of the user's query*? Not generic power level — a card's score depends on what the user is trying to do.
-
-### Decision-model scorer (built, not used by live searches yet)
-
-`app/search/scorer.py` replaces the evaluator in the planned search loop. It asks a decision
-model typed questions and gets probabilities back, with no written text.
-
-- `score_cards` labels each card `does`, `helps` or `neither` for the search and answers a few
-  yes/no checks. Cards it can't judge are returned separately, never dropped silently.
-- `rank_finalists` compares the best cards side by side. Fit decides which cards belong, and
-  quality for the job decides their order. Card prices in money play no part.
-- `app/search/decision_client.py` calls OpenRouter's `/decisions` endpoint.
-  `DECISION_PROVIDER=fal` sends the same requests through fal.
+- `score_cards` labels each card. Cards it can't judge are returned separately, never dropped silently.
+- `model_api.py` sends a second copy of a request that is slow to answer (3 s for judging, 5 s for writing) and uses whichever finishes first.
+- `rank_finalists` compares the best cards side by side. Fit decides which cards belong, and quality for the job decides their order.
+- `RANKING_DOES_BEFORE_HELPS=false` lets a great helper beat a weak card that does the job.
 
 `backend/evals/` holds the labelled test searches and explains how to compare models.
-
-### 3. Stop/Continue Decision
-
-```python
-# Model: gpt-5.4-mini
-# No tools
-# Input: original query + stats + loop history
-# Output: decision
-
-class SearchDecision(BaseModel):
-    should_continue: bool
-    reasoning: str
-    refinement_hints: list[str]   # Suggestions for query generator (if continuing)
-```
-
-**Decision context includes:**
-- The original user query (so LLM understands specificity/niche-ness)
-- Full stats payload
-- Current loop iteration number
-- Delta from previous loop (new good cards found? or just rehashing?)
 
 ---
 
 ## User Filters
 
-Persistent dropdowns on the frontend that apply to every search. Filters are handled at two levels:
+Persistent dropdowns on the frontend that apply to every search.
 
-### 1. Deterministic injection into Scryfall query
-
-User filter selections map directly to Scryfall syntax and are prepended to the LLM-generated query:
-
-| Filter | Scryfall Syntax |
-|---|---|
-| Color Identity: W, R | `ci<=wr` |
-| Format: Commander | `legal:commander` |
-| CMC: <= 3 | `cmc<=3` |
-| Type: Creature | `t:creature` |
-
-### 2. Context in LLM prompt
-
-The query generator is told which filters are already applied so it doesn't duplicate them and understands the constraints when refining:
-
-```
-Fixed filters (already applied to every search, do not duplicate):
-  - Color identity: White, Red
-  - Format: Commander
-  - CMC: <= 3
-Generate only the additional Scryfall search terms.
-```
+Cards outside the filters are removed before anything is ranked, so no angle can bring them back. The writing model is also told the filters, so it doesn't waste angles on them. Choosing several card types means a card must have all of them.
 
 ### Supported Filters (v1)
 
@@ -449,7 +248,7 @@ Generate only the additional Scryfall search terms.
 
 ### Input Bounds
 
-Search requests are validated before query generation, Scryfall requests, or LLM evaluation:
+Search requests are validated before any model call:
 
 - Query text is trimmed, must be non-empty, and is capped by `SEARCH_QUERY_MAX_LENGTH` (`500` by default).
 - `max_cmc` must be non-negative.
@@ -566,7 +365,7 @@ ws://host/ws/search
 { type: "search_started", max_loops: number }
 { type: "loop_started", iteration: number }
 { type: "query_generated", query: string, explanation: string }
-{ type: "scryfall_results", total_returned: number, new_cards: number, cached: number }
+{ type: "cards_found", total_returned: number, new_cards: number, cached: number }
 { type: "evaluation_progress", cards_evaluated: number, total_cards: number }
 { type: "evaluation_complete", stats: EvalStats }
 { type: "decision", should_continue: boolean, reasoning: string }
@@ -577,35 +376,17 @@ ws://host/ws/search
 
 ---
 
-## Tag Search
-
-### Startup Behavior
-
-1. On backend startup, fetch `https://scryfall.com/docs/tagger-tags`
-2. Parse oracle tag slugs from anchor hrefs (regex: `oracletag%3A|otag%3A`)
-3. Store in memory as the active tag list
-4. If fetch fails (Scryfall down, page format changed), fall back to bundled `data/tags.json`
-5. Log which source was used
-
-### Fuzzy Matching
-
-- Library: `thefuzz` (maintained fork of `fuzzywuzzy`)
-- Algorithm: `token_sort_ratio` for multi-word tag matching
-- Threshold: configurable (default 60)
-- Max results: configurable (default 10)
-- Exposed to query generator LLM as a function call tool via OpenAI SDK
-
----
-
 ## Error Handling (v1)
 
 | Scenario | Behavior |
 |---|---|
-| Scryfall down mid-search | Return cards collected so far, surface error via WebSocket |
-| Scryfall returns no results | Feed "no results" as feedback to query generator, continue loop |
-| OpenAI evaluation batch fails | Skip that batch, evaluate remaining, note in stats |
-| OpenAI rate limit (429) | Retry with exponential backoff (3 attempts) |
-| OpenAI query gen fails | Surface error to user, stop search |
+| Scryfall down | Keep using the saved card copy, retry in 15 minutes |
+| No card copy yet | Wait up to 3 minutes, then tell the visitor the cards are still loading |
+| Planning or rethinking fails | Search the player's own words, or carry on with earlier angles |
+| Some cards can't be judged | Leave them out and judge the rest |
+| A whole round can't be judged | Surface error to user, stop search, keep what was found |
+| Rate limits and server errors | Retry with exponential backoff, honoring `Retry-After` |
+| Writing reasons fails | Show a one-line reason from the judgment instead |
 | Multiple simultaneous searches | Blocked — one active search per user |
 
 ---
@@ -633,10 +414,13 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@db:5432/mtg_search
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      DECISION_API_KEY: ${DECISION_API_KEY:-}
+      CARD_DATA_DIR: /var/lib/mtg-cards
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - carddata:/var/lib/mtg-cards
     ports:
       - "8000:8000"
     depends_on:
@@ -655,6 +439,7 @@ services:
 
 volumes:
   pgdata:
+  carddata:
 ```
 
 ### Environment Variables
@@ -675,8 +460,8 @@ containing credentials.
 DB_USER=mtg_search
 DB_PASSWORD=<secure_password>
 
-# OpenAI
-OPENAI_API_KEY=<your_key>
+# OpenRouter
+DECISION_API_KEY=<your_key>
 
 # Google OAuth
 GOOGLE_CLIENT_ID=<from_google_console>
@@ -731,7 +516,7 @@ Search initiation happens over WebSocket, not REST.
 - **SearchPage**: The running or latest search, shown in a `ResultsWorkspace`. Before a search, it shows the last search with its top cards and links to earlier ones, or example searches when there are none.
 - **ResultsWorkspace**: The cards that fit, as a sortable table (score, name, cost, why it fits) or as pictures. The chosen card stays in view on the right while the list scrolls. During a search that place shows the card just found. A card can be opened large (`?card=<id>` in the address), and on phones a tap does so. Picked cards can be copied as a deck list. Shared by live and past searches.
 - **FilterRail / FilterBar**: Color, card type, mana cost and format, down the left of a search or in a row on the landing page. They fold behind a button in narrow windows. Edits are saved to user preferences and apply to the next search, never to the cards on screen.
-- **SearchLog**: Closed drop-down listing the Scryfall queries of a live search. Past searches do not store their queries.
+- **SearchLog**: Closed drop-down listing what each round of a live search looked for. Past searches do not store this.
 - **HistoryPage / PastSearchPage**: Finished searches grouped by day, and the saved cards of one of them.
 
 ### State Management
@@ -753,7 +538,6 @@ These are explicitly out of scope for v1 but the architecture accommodates them:
 
 - **Human-in-the-loop**: WebSocket protocol already defines message types for feedback, card voting, and decision overrides. Backend orchestrator can be extended to pause and wait for user input between loops.
 - **Commander input**: Store commander card in search session, enrich evaluation prompt with commander synergy context.
-- **Own card database**: Cache evaluated cards in Postgres. Hybrid search using local DB + Scryfall.
 - **Public user registration**: Open up Google OAuth to new signups, add onboarding flow.
 - **Additional OAuth providers**: Discord (popular in MTG community), GitHub.
 - **Saved card lists / deck building**: Users bookmark cards from search results.

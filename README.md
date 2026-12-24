@@ -1,8 +1,8 @@
 # MTG Search Agent
 
-A web application that converts natural language queries into Scryfall API searches,
-using an LLM-powered iterative refinement loop to find the most relevant Magic: The
-Gathering cards.
+A web application that finds the best Magic: The Gathering cards for a request written in
+plain English. It ranks every card in its own copy of the game's cards, has a decision model
+judge the most promising ones, and keeps looking until no new card reaches the top.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for system design and
 [SETUP.md](./SETUP.md) for tooling decisions.
@@ -33,7 +33,7 @@ linked worktrees share the same env file.
 
 ## Secret Hygiene
 
-Never keep real `.env` files inside the checkout. If a real OpenAI key, Google
+Never keep real `.env` files inside the checkout. If a real OpenRouter key, Google
 OAuth secret, JWT secret, database password, access token, or refresh token is
 ever pasted into the repo, wiki, logs, issue, or PR, rotate it immediately at the
 source and assume the old value is compromised.
@@ -60,6 +60,13 @@ Backend: http://localhost:8000 | Frontend: http://localhost:3000
 - [ ] Database migrations run automatically via `alembic upgrade head` in `entrypoint.sh` before the server starts.
 - [ ] The frontend production image (`target: prod`) is a static Nginx build; `VITE_*` variables are **build-time** values baked into `dist/` — they cannot be changed at runtime without rebuilding the image.
 
+### Card data
+
+On first start the backend downloads Scryfall's daily card and tag files and pays once,
+roughly $0.06, to embed every card. Searches wait until that is done. Later starts reuse the
+saved copy, and a daily check pays only for new or reworded cards. Put `CARD_DATA_DIR` on
+storage that survives restarts, or every start downloads and pays again.
+
 ### Single-worker constraint
 
 The production backend image runs Uvicorn with `--workers 1`. WebSocket search
@@ -75,7 +82,7 @@ coordination first. Do not raise the worker count until that work is done.
 | `DB_USER` | yes | — | Postgres username |
 | `DB_PASSWORD` | yes | — | Postgres password |
 | `DB_PORT` | no | `5432` | Host-side port mapping in Compose |
-| `OPENAI_API_KEY` | yes | — | OpenAI key for LLM search loop; required when `APP_ENV=production` |
+| `DECISION_API_KEY` | yes | — | [OpenRouter key](https://openrouter.ai/settings/keys) for every model a search uses; required when `APP_ENV=production` |
 | `GOOGLE_CLIENT_ID` | yes | — | Google OAuth 2.0 client ID; required when `APP_ENV=production` |
 | `GOOGLE_CLIENT_SECRET` | yes | — | Google OAuth 2.0 client secret; required when `APP_ENV=production` |
 | `JWT_SECRET` | yes | — | Min 32-char random string; must not be the sentinel default |
@@ -89,9 +96,13 @@ Backend tuning variables (all optional, defaults shown in `backend/app/config.py
 
 | Variable | Default | Notes |
 |---|---|---|
-| `QUERY_GENERATOR_MODEL` | `gpt-5.4` | LLM used for Scryfall query generation |
-| `EVALUATION_MODEL` | `gpt-5.4-nano` | LLM used for card relevance evaluation |
-| `MAX_SEARCH_LOOPS` | `5` | Maximum refinement iterations per search |
+| `DECISION_MODEL` | `typesafe/jev-1.16` | Judges whether each card fits |
+| `RANKING_MODEL` | `google/gemini-decision-2` | Rates the cards that fit, checks the best ones again and orders them |
+| `WRITER_MODEL` | `deepseek/deepseek-v4.1-flash-1214` | Plans where to look and writes the reasons |
+| `WRITER_ROUTING` | `fastest` | Quickest host under `WRITER_MAX_INPUT_PRICE` and `WRITER_MAX_OUTPUT_PRICE`. `balanced` leaves the choice to OpenRouter |
+| `EMBEDDING_MODEL` | `openai/text-embedding-3-small` | Matches cards by meaning |
+| `CARD_SEARCH_MAX_ROUNDS` | `10` | Most rounds one search can take |
+| `CARD_DATA_DIR` | `data/cards` | Where the card copy is kept. Compose uses a named volume |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
 | `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
 

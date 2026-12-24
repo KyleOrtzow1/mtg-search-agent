@@ -23,8 +23,9 @@ function isKnownColor(color: string): color is (typeof KNOWN_COLORS)[number] {
 export type SearchStatus = 'idle' | 'connecting' | 'searching' | 'complete' | 'cancelled' | 'error';
 export type SearchPhase = 'generating' | 'searching' | 'evaluating';
 
-/** One Scryfall query the search ran. Counts are null until they are known. */
+/** One place the search looked. Counts are null until they are known. */
 export interface SearchRound {
+	/** In words, what this round looked for. */
 	query: string;
 	explanation: string;
 	read: number | null;
@@ -118,6 +119,15 @@ function mergeEvaluatedCards(existing: ResultCardItem[], results: CardResult[]):
 	}
 
 	return [...existingById.values()].sort((a, b) => a.insertionIndex - b.insertionIndex);
+}
+
+/** Orders the search's final picks as the server ranked them, so equal scores keep that order. */
+function putFirst(cards: ResultCardItem[], ranked: CardResult[]): ResultCardItem[] {
+	const ranks = new Map(ranked.map((card, index) => [card.id, index]));
+	const rankOf = (card: ResultCardItem) => ranks.get(card.id) ?? ranked.length;
+	return [...cards]
+		.sort((a, b) => rankOf(a) - rankOf(b) || a.insertionIndex - b.insertionIndex)
+		.map((card, insertionIndex) => ({ ...card, insertionIndex }));
 }
 
 function buildAccumulatedStats(
@@ -253,12 +263,17 @@ export function useSearch() {
 						currentQuery: msg.query,
 						rounds: [
 							...prev.rounds,
-							{ query: msg.query, explanation: msg.explanation, read: null, fits: null },
+							{
+								query: msg.query,
+								explanation: msg.explanation,
+								read: null,
+								fits: null,
+							},
 						],
 						phase: 'searching',
 					}));
 					break;
-				case 'scryfall_results':
+				case 'cards_found':
 					setState((prev) => ({
 						...prev,
 						cards: appendPendingCards(prev.cards, msg.cards),
@@ -290,6 +305,7 @@ export function useSearch() {
 				case 'search_complete':
 					setState((prev) => ({
 						...prev,
+						cards: putFirst(prev.cards, msg.top_cards),
 						status: 'complete',
 						phase: null,
 					}));

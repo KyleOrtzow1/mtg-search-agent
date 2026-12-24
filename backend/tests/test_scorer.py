@@ -26,7 +26,7 @@ def _settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
         _TEST_JWT_SECRET_SETTING: "x" * 32,
         "decision_model": "typesafe/jev-1.16",
-        "evaluation_retry_backoff_seconds": 0,
+        "model_retry_backoff_seconds": 0,
     }
     return Settings(**(base | overrides))  # pyright: ignore[reportArgumentType]
 
@@ -79,7 +79,7 @@ class FakeJudge:
         return _ok({name: self._answer(q) for name, q in body["questions"].items()})
 
     def _answer(self, question: dict[str, Any]) -> dict[str, Any]:
-        names = re.findall(r"Card \d+ \((.+?)\)", question["instructions"])
+        names = re.findall(r"Card \d+ \((.+?)\)", json.dumps(question))
         if question["type"] == "noul":
             return {"type": "noul", "noul": 0.7}
         if len(names) == 2:
@@ -284,6 +284,14 @@ def test_fit_prefers_keeping_a_card_when_doing_and_helping_split_the_vote() -> N
 def test_order_by_fit_drops_cards_that_do_not_fit() -> None:
     scores = [_score("No", 0.1), _score("Helper", 0.1, 0.8), _score("Doer", 0.6)]
     assert [s.card.name for s in order_by_fit(scores, True)] == ["Doer", "Helper"]
+
+
+async def test_a_card_that_may_not_do_the_job_cannot_win_on_strength() -> None:
+    settings = _settings()
+    judge = FakeJudge({}, {"Unsure": 9, "Sure": 2, "Weak": 1})
+    scores = [_score("Unsure", 0.45, 0.2), _score("Sure", 0.95), _score("Weak", 0.95)]
+    result = await rank_finalists("q", scores, _client(judge, settings), settings)
+    assert [s.card.name for s in result.ranked] == ["Sure", "Unsure", "Weak"]
 
 
 async def test_better_card_beats_slightly_higher_fit() -> None:

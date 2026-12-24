@@ -60,8 +60,8 @@ function firstRound(cards = [BEST, CHEAP, REJECTED]): ServerMessage[] {
 	return [
 		{ type: 'search_started', max_loops: 5 },
 		{ type: 'loop_started', iteration: 1 },
-		{ type: 'query_generated', query: 'o:sacrifice', explanation: 'Sacrifice cards.' },
-		{ type: 'scryfall_results', total_returned: 3, new_cards: 3, cached: 0, cards },
+		{ type: 'query_generated', query: 'Free sacrifice outlets', explanation: 'Sacrifice cards.' },
+		{ type: 'cards_found', total_returned: 3, new_cards: 3, cached: 0, cards },
 		{ type: 'evaluation_batch', results: cards },
 		{ type: 'evaluation_progress', cards_evaluated: 3, total_cards: 3 },
 	];
@@ -283,18 +283,15 @@ describe('searching', () => {
 		expect(await screen.findByRole('table')).toBeInTheDocument();
 	});
 
-	it('opens the Scryfall queries and the cards left out on request', async () => {
+	it('opens what each round looked for and the cards left out on request', async () => {
 		renderApp('/search', fakeApi({ signedIn: true }));
 		const user = await searchFromLanding('outlets');
 		await waitFor(() => expect(socket.send).toHaveBeenCalled());
 		socket.emit(...firstRound(), ...FINISHED);
 
-		expect(screen.queryByText('o:sacrifice')).not.toBeInTheDocument();
-		await user.click(screen.getByRole('button', { name: '1 Scryfall search' }));
-		expect(screen.getByRole('link', { name: 'o:sacrifice' })).toHaveAttribute(
-			'href',
-			'https://scryfall.com/search?q=o%3Asacrifice'
-		);
+		expect(screen.queryByText('Free sacrifice outlets')).not.toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: '1 round' }));
+		expect(screen.getByText('Free sacrifice outlets')).toBeInTheDocument();
 		expect(screen.getByText('3 read, 2 new fits')).toBeInTheDocument();
 
 		expect(screen.queryByText('Rejected Card')).not.toBeInTheDocument();
