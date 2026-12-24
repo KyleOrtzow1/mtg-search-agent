@@ -185,25 +185,30 @@ If embedding fails, searches still work on tags and words, and it tries again la
 request + filters
       |
       v
-PLAN      the writing model lists up to 6 angles: a meaning, rules-text wordings, tags,
-      |   card names, and limits such as card type or mana value. The player's own words
-      |   are always one more angle.
-      v
-RANK      every card the filters allow is ranked for each angle, by tags, words and meaning.
-      |   No model calls except embedding the angles.
+RANK      every allowed card is ranked by the newest angles, and by likeness to the cards that
+      |   already fit. No model calls except embedding the angles.
       v
 JUDGE     the decision model labels the most promising unjudged cards "does", "helps" or
       |   "neither", then rates how good the fitting ones are.
       v
-STOP?     did any new card reach the top 20?
-      |     yes -> RETHINK: the writing model sees the best cards and near misses and
-      |            writes new angles. Back to RANK. At most 6 rounds.
-      |     no  -> judge 60 random cards the search passed over. If one reaches the top,
-      |            keep going.
+AGAIN     back to RANK. The first round uses the player's own words.
+
+          Meanwhile the writing model, which is much slower, works in the background. It
+          first plans up to 6 angles: a meaning, rules-text wordings, tags, card names, and
+          limits such as card type or mana value. Each time its angles have been judged, it
+          sees the best cards and the near misses and writes new ones. Rounds in between go on
+          for as long as they bring new cards into the top 20.
+
+STOP      when the writing model's newest angles, after at least one rethink, add nothing to
+      |   the top 20 and neither do 60 random cards the search passed over. At most 10 rounds.
       v
 FINISH    the top 40 are compared side by side for the final order, and the writing model
           writes a short reason for each.
 ```
+
+Likeness is learned from scratch in every search (`CardIndex.rank_learned`): which words, word
+pairs and tags the fitting cards share more than other cards do, plus their meaning. It costs
+nothing and finds cards that no angle described.
 
 If the filters leave 1,500 cards or fewer, all of them are judged and there is no plan.
 

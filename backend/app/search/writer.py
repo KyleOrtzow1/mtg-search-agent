@@ -1,5 +1,6 @@
 """The writing model's three jobs in a card search: plan it, rethink it, explain the results."""
 
+import asyncio
 import json
 import logging
 import re
@@ -40,7 +41,8 @@ _PLAN_PROMPT = f"""\
 You plan searches of a database holding every Magic: The Gathering card. The goal is to find the \
 best cards in the whole game for what the player asked, including obscure ones.
 
-Work out what the player means, then write 4 to 6 angles.
+Work out what the player means, then write 3 angles for the focus you are given. Someone else \
+covers the other focus.
 {_ANGLE_RULES}
 
 The player's filters are applied for you. Never use a card's price in money.
@@ -52,9 +54,9 @@ _RETHINK_PROMPT = f"""\
 You improve a search of a database holding every Magic: The Gathering card. You get what the \
 player asked, the angles tried so far, the best cards found, and some that were judged not to fit.
 
-Study why the best cards are good and what is missing. Then write 3 to 5 new angles likely to \
-find cards that beat them, or to find kinds of cards nobody has looked for yet. Don't repeat an \
-angle, and don't list cards already shown.
+Study why the best cards are good and what is missing. Then write 3 new angles for the focus you \
+are given. Someone else covers the other focus. Don't repeat an angle, and don't list cards \
+already shown.
 {_ANGLE_RULES}
 
 Tag list:
@@ -66,6 +68,17 @@ most 22 words saying why it fits what the player asked. Use only the rules text 
 low mana cost or an extra benefit when that is what sets it apart. If the card only helps, say \
 how. Don't start with the card's name, don't repeat the search, and never mention price in money, \
 scores or ranks. Return one entry per card, using its number."""
+
+
+# Two short replies written at once arrive in half the time of one long one.
+_PLAN_FOCUSES = (
+    "Cards that do exactly what was asked, in the most direct wordings and with the closest tags.",
+    "Cards that do it in unusual ways or on other card types, and cards that help do it.",
+)
+_RETHINK_FOCUSES = (
+    "Cards likely to beat the best cards so far at the same job.",
+    "Kinds of cards that do the job but that nobody has looked for yet.",
+)
 
 
 class _Strict(BaseModel):
@@ -182,7 +195,7 @@ class SearchWriter:
 
     async def plan(self, user_query: str, filters: FilterState) -> list[Angle]:
         prompt = f"The player asked for: {user_query}\nFilters: {_describe_filters(filters)}"
-        return await self._write_angles(_PLAN_PROMPT, prompt)
+        return await self._write_angles(_PLAN_PROMPT, prompt, _PLAN_FOCUSES)
 
     async def rethink(
         self, user_query: str, filters: FilterState, report: RoundReport
@@ -199,7 +212,7 @@ class SearchWriter:
             f"Best cards so far, best first:\n{cards(report.best)}\n\n"
             f"Judged not to fit:\n{cards(report.misses)}"
         )
-        return await self._write_angles(_RETHINK_PROMPT, prompt)
+        return await self._write_angles(_RETHINK_PROMPT, prompt, _RETHINK_FOCUSES)
 
     async def explain(self, user_query: str, cards: list[JudgedCard]) -> dict[str, str]:
         """One reason per card id. Cards the model skipped are left out."""
@@ -217,12 +230,30 @@ class SearchWriter:
             if 1 <= r.number <= len(cards) and r.reason.strip()
         }
 
-    async def _write_angles(self, system: str, prompt: str) -> list[Angle]:
+    async def _write_angles(
+        self, system: str, prompt: str, focuses: tuple[str, ...]
+    ) -> list[Angle]:
+        """Write angles for every focus at once. Fails only if every focus fails."""
         # The tag list sits in the system prompt so providers can cache it between searches.
-        reply = await self._ask(system + ", ".join(self.tags), prompt, _AnglesReply)
-        if not reply.angles:
+        system += ", ".join(self.tags)
+        replies = await asyncio.gather(
+            *[self._ask(system, f"{prompt}\n\nFocus: {f}", _AnglesReply) for f in focuses],
+            return_exceptions=True,
+        )
+        angles: list[Angle] = []
+        for reply in replies:
+            if isinstance(reply, ModelAPIError):
+                logger.warning("Could not write some search angles: %s", reply)
+            elif isinstance(reply, BaseException):
+                raise reply
+            else:
+                angles += [
+                    Angle(**a.model_dump())
+                    for a in reply.angles[: self.settings.search_max_angles_per_focus]
+                ]
+        if not angles:
             raise ModelAPIError("The writing model returned no angles")
-        return [Angle(**a.model_dump()) for a in reply.angles[: self.settings.search_max_angles]]
+        return angles
 
     async def _ask[T: BaseModel](self, system: str, prompt: str, reply_type: type[T]) -> T:
         settings = self.settings

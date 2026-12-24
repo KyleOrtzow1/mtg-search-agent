@@ -1,8 +1,10 @@
 """Search our own copy of the cards until no new card can break into the top results.
 
-Each round ranks every card in the game for free, has a decision model judge the most
-promising ones it hasn't seen, and then asks the writing model where else to look. The search
-stops when a round adds nothing to the top and a spot-check of overlooked cards agrees.
+Each round ranks every card in the game for free and has a decision model judge the most
+promising ones it hasn't seen. The ranking learns from every judgment, so rounds keep going
+while the writing model, which is much slower, works out where else to look. The search stops
+when the writing model's newest ideas add nothing to the top and a spot-check of overlooked
+cards agrees.
 """
 
 import asyncio
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 _REASONS_PER_CALL = 10
 _CARDS_SHOWN_TO_WRITER = 15
+_LEARNED_ROUND = "More cards like the best ones so far"
 
 _WAITING_REASON = {
     Fit.does: "Does what you asked.",
@@ -110,18 +113,20 @@ class CardSearch:
     def __post_init__(self) -> None:
         self._judged: dict[int, Judgment] = {}
         self._angles: list[Angle] = []
-        self._rankings: list[Scores] = []
+        self._earlier: Scores = np.zeros(len(self.index), np.float32)  # Every angle so far, merged
+        self._writing: asyncio.Task[list[Angle]] | None = None
         self._judge_usage = DecisionUsage()
         self._judge_limit = asyncio.Semaphore(self.settings.decision_max_concurrency)
 
     async def run(self, user_query: str, filters: FilterState) -> list[CardResult]:
+        start = time.monotonic()
         try:
             return await self._run(user_query, filters)
         finally:
             self._close_usage()
             logger.info(
                 "Search took %.1f s: %s",
-                sum(seconds for _, seconds in self.timings),
+                time.monotonic() - start,
                 ", ".join(f"{step} {seconds:.1f}" for step, seconds in self.timings),
             )
 
@@ -134,41 +139,84 @@ class CardSearch:
             self.timings.append((step, time.monotonic() - start))
 
     async def _run(self, user_query: str, filters: FilterState) -> list[CardResult]:
-        max_rounds = self.settings.card_search_max_rounds
-        await self.emit(SearchStartedMessage(max_loops=max_rounds))
+        await self.emit(SearchStartedMessage(max_loops=self.settings.card_search_max_rounds))
         allowed = self.index.filter_mask(filters)
+        if int(allowed.sum()) <= self.settings.card_search_judge_all_limit:
+            await self._judge_everything(user_query, allowed)
+        else:
+            try:
+                await self._look_everywhere(user_query, filters, allowed)
+            finally:
+                if self._writing is not None:
+                    self._writing.cancel()
+
+        top = await self._finish(user_query)
+        if not self.cancel_event.is_set():
+            await self.emit(SearchCompleteMessage(top_cards=top, total_loops=self.rounds_completed))
+        return top
+
+    # --- Finding cards ---
+
+    async def _judge_everything(self, user_query: str, allowed: np.ndarray) -> None:
+        chosen = [int(i) for i in np.flatnonzero(allowed)]
+        await self.emit(LoopStartedMessage(iteration=1))
+        await self.emit(
+            QueryGeneratedMessage(
+                query="Every card your filters allow", explanation=f"{len(chosen)} cards"
+            )
+        )
+        with self._timed("round 1 judge"):
+            await self._judge_round(user_query, chosen, len(chosen))
+        self.rounds_completed = 1
+
+    async def _look_everywhere(
+        self, user_query: str, filters: FilterState, allowed: np.ndarray
+    ) -> None:
+        """Judge promising cards in rounds, while the writing model works in the background."""
+        max_rounds = self.settings.card_search_max_rounds
         pool = int(allowed.sum())
-        judge_all = pool <= self.settings.card_search_judge_all_limit
+        # The player's own words need no writing, so judging starts at once.
+        angles = [fallback_angle(user_query)]
+        self._start_writing(lambda: self.writer.plan(user_query, filters))
+        has_ideas = False  # Whether this round uses a reply from the writing model
+        replies_used = 0
 
         for number in range(1, max_rounds + 1):
             if self.cancel_event.is_set():
                 break
-            await self.emit(LoopStartedMessage(iteration=number))
             before = self._top_positions()
-
-            if judge_all:
-                chosen = [int(i) for i in np.flatnonzero(allowed)]
-                name, detail = "Every card your filters allow", f"{pool} cards"
-            else:
-                with self._timed(f"round {number} write"):
-                    angles = await self._next_angles(user_query, filters)
-                with self._timed(f"round {number} rank"):
-                    chosen = await self._rank(angles, allowed, first=number == 1)
-                name = "; ".join(a.name for a in angles)
-                detail = f"Ranked {pool} cards"
-            await self.emit(QueryGeneratedMessage(query=name, explanation=detail))
+            with self._timed(f"round {number} rank"):
+                chosen = await self._rank(angles, allowed, has_ideas)
+            if not chosen and not has_ideas:
+                has_ideas = True
+                angles = await self._take_angles()
+                chosen = await self._rank(angles, allowed, has_ideas)
+            await self.emit(LoopStartedMessage(iteration=number))
+            await self.emit(
+                QueryGeneratedMessage(
+                    query="; ".join(a.name for a in angles) or _LEARNED_ROUND,
+                    explanation=f"Ranked {pool} cards",
+                )
+            )
             with self._timed(f"round {number} judge"):
-                new = await self._judge_round(user_query, chosen, pool)
+                await self._judge_round(user_query, chosen, pool)
             self.rounds_completed = number
-
             entered = len(self._top_positions() - before)
-            done = judge_all or (number > 1 and entered == 0) or not new
-            if done and not judge_all and not self.cancel_event.is_set():
-                sample = self._spot_check_sample(allowed)
-                with self._timed("spot-check"):
-                    await self._judge_cards(user_query, sample)
-                entered = len(self._top_positions() - before)
-                done = entered == 0
+
+            done = False
+            if has_ideas:
+                replies_used += 1
+                # The first reply is the plan, and the rest are rethinks.
+                if entered == 0 and replies_used > self.settings.card_search_min_rethinks:
+                    with self._timed("spot-check"):
+                        await self._judge_cards(user_query, self._spot_check_sample(allowed))
+                    entered = len(self._top_positions() - before)
+                    done = entered == 0
+                if not done and number < max_rounds:
+                    report = self._report()
+                    self._start_writing(
+                        lambda r=report: self.writer.rethink(user_query, filters, r)
+                    )
 
             done = done or number == max_rounds
             await self.emit(
@@ -180,26 +228,29 @@ class CardSearch:
             )
             if done:
                 break
+            # Keep judging cards like the winners until that stops paying off or ideas arrive.
+            has_ideas = entered == 0 or self._writing is None or self._writing.done()
+            angles = await self._take_angles() if has_ideas else []
             self._close_usage()
 
-        top = await self._finish(user_query)
-        if not self.cancel_event.is_set():
-            await self.emit(SearchCompleteMessage(top_cards=top, total_loops=self.rounds_completed))
-        return top
+    def _start_writing(self, write: Callable[[], Awaitable[list[Angle]]]) -> None:
+        async def _write() -> list[Angle]:
+            with self._timed("writing (in background)"):
+                return await write()
 
-    # --- Finding cards ---
+        self._writing = asyncio.create_task(_write())
 
-    async def _next_angles(self, user_query: str, filters: FilterState) -> list[Angle]:
+    async def _take_angles(self) -> list[Angle]:
+        """Wait for the writing model. Without its ideas, the search goes on from what it knows."""
+        writing, self._writing = self._writing, None
+        if writing is None:
+            return []
         try:
-            if not self._angles:
-                angles = await self.writer.plan(user_query, filters)
-                # The player's own words always get a turn, in case the plan misreads them.
-                angles.append(fallback_angle(user_query))
-            else:
-                angles = await self.writer.rethink(user_query, filters, self._report())
+            with self._timed("waiting for writing"):
+                angles = await writing
         except ModelAPIError as exc:
             logger.warning("Could not write search angles: %s", exc)
-            angles = [] if self._angles else [fallback_angle(user_query)]
+            return []
         self._angles += angles
         return angles
 
@@ -214,23 +265,27 @@ class CardSearch:
             misses=[j.score.card for j in misses[:_CARDS_SHOWN_TO_WRITER]],
         )
 
-    async def _rank(self, angles: list[Angle], allowed: np.ndarray, first: bool) -> list[int]:
-        """Rank every card for these angles, then pick the best ones not judged yet."""
+    async def _rank(self, angles: list[Angle], allowed: np.ndarray, has_ideas: bool) -> list[int]:
+        """Rank every card, then pick the best ones not judged yet."""
         vectors = await self._vectors([a.meaning for a in angles])
-        rankings = await asyncio.to_thread(
-            lambda: [
+        judged = {p: j.points / 10 if j.fits else 0.0 for p, j in self._judged.items()}
+
+        def _rank_all() -> tuple[list[Scores], Scores]:
+            new = [
                 self.index.rank_angle(a, v, allowed) for a, v in zip(angles, vectors, strict=True)
             ]
-        )
-        self._rankings += rankings
+            return new, self.index.rank_learned(judged, allowed)
+
+        new, learned = await asyncio.to_thread(_rank_all)
         # Earlier angles keep counting, so cards they ranked just out of reach get their turn.
-        candidates = [*self._rankings, *self._similar_to_winners(allowed)]
-        limit = (
-            self.settings.card_search_first_round_cards
-            if first
-            else self.settings.card_search_round_cards
+        chosen = self._pick_unjudged(
+            [*new, learned, self._earlier],
+            self.settings.card_search_planned_cards
+            if has_ideas
+            else self.settings.card_search_round_cards,
         )
-        return self._pick_unjudged(candidates, limit)
+        self._earlier = np.sum([*new, self._earlier], axis=0)
+        return chosen
 
     async def _vectors(self, meanings: list[str]) -> list[Vector | None]:
         wanted = [m for m in meanings if m]
@@ -242,12 +297,6 @@ class CardSearch:
             logger.warning("Could not embed the search, so skipping meaning: %s", exc)
             return [None] * len(meanings)
         return [next(rows) if m else None for m in meanings]
-
-    def _similar_to_winners(self, allowed: np.ndarray) -> list[Scores]:
-        if self.index.vectors is None:
-            return []
-        winners = self._ordered()[:5]
-        return [self.index.rank_similar(self.index.vectors[j.position], allowed) for j in winners]
 
     def _pick_unjudged(self, rankings: list[Scores], limit: int) -> list[int]:
         seen = np.fromiter(self._judged, dtype=np.int64, count=len(self._judged))
@@ -261,7 +310,7 @@ class CardSearch:
     def _spot_check_sample(self, allowed: np.ndarray) -> list[int]:
         """Random cards the search passed over: half were ranked low, half never matched."""
         size = self.settings.card_search_spot_check_cards
-        matched = np.sum(self._rankings, axis=0) > 0
+        matched = self._earlier > 0
         left = allowed.copy()
         left[list(self._judged)] = False
         ranked_low = [int(i) for i in np.flatnonzero(left & matched)]

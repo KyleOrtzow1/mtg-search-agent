@@ -100,7 +100,7 @@ Backend tuning variables (all optional, defaults shown in `backend/app/config.py
 | `WRITER_MODEL` | `deepseek/deepseek-v4.1-flash-1214` | Plans where to look and writes the reasons |
 | `WRITER_ROUTING` | `fastest` | Quickest host under `WRITER_MAX_INPUT_PRICE` and `WRITER_MAX_OUTPUT_PRICE`. `balanced` leaves the choice to OpenRouter |
 | `EMBEDDING_MODEL` | `openai/text-embedding-3-small` | Matches cards by meaning |
-| `CARD_SEARCH_MAX_ROUNDS` | `6` | Most rounds one search can take |
+| `CARD_SEARCH_MAX_ROUNDS` | `10` | Most rounds one search can take |
 | `CARD_DATA_DIR` | `data/cards` | Where the card copy is kept. Compose uses a named volume |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
 | `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |

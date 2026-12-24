@@ -156,6 +156,29 @@ def test_angle_finds_cards_by_meaning() -> None:
     assert _names(index, scores) == ["B", "A"]
 
 
+@pytest.mark.parametrize("has_vectors", [True, False])
+def test_learns_what_good_cards_share(has_vectors: bool) -> None:
+    index = CardIndex(
+        [
+            _record("Altar", "Sacrifice a creature: Add {C}."),
+            _record("Seer", "Sacrifice a creature: Scry 1."),
+            _record("Doctor", "Pay 1 life, Sacrifice another creature: Draw a card."),
+            _record("Angel", "Flying"),
+            _record("Bird", "Flying"),
+            _record("Bear", ""),
+        ],
+        [TagRecord("outlet", "", ["o-Altar", "o-Doctor"])],
+        np.array([[1, 0], [1, 0], [0.8, 0.6], [0, 1], [0, 1], [0, 1]], np.float32)
+        if has_vectors
+        else None,
+    )
+    everything = np.ones(6, np.bool_)
+    scores = index.rank_learned({0: 1.0, 1: 0.9, 3: 0.0}, everything)
+    scores[[0, 1, 3]] = 0
+    assert _names(index, scores)[0] == "Doctor"
+    assert not index.rank_learned({3: 0.0}, everything).any()
+
+
 def test_angle_limits_apply() -> None:
     index = CardIndex(
         [

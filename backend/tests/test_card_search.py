@@ -29,7 +29,7 @@ def _settings(**overrides: object) -> Settings:
         "model_retry_backoff_seconds": 0,
         "model_max_retries": 0,
         "card_search_judge_all_limit": 0,
-        "card_search_first_round_cards": 4,
+        "card_search_planned_cards": 4,
         "card_search_round_cards": 4,
         "card_search_top_size": 3,
         "card_search_spot_check_cards": 0,
@@ -97,6 +97,8 @@ class FakeModels:
             reply: dict[str, Any] = {
                 "reasons": [{"number": i, "reason": f"Reason {i}"} for i in range(1, count + 2)]
             }
+        elif "Focus: Cards that do it in unusual" in prompt or "Focus: Kinds of" in prompt:
+            reply = {"angles": []}  # `plans` holds the replies to the other focus
         elif self.plans:
             reply = {"angles": self.plans.pop(0)}
         else:
@@ -185,13 +187,14 @@ async def test_keeps_looking_until_the_top_stops_changing() -> None:
     assert top[0].reasoning == "Reason 1"
     assert _types(messages)[-1] == "search_complete"
     # The second plan is written after seeing real cards, good and bad.
-    assert "Good3" in models.prompts[1]
-    assert "Bad1" in models.prompts[1]
+    rethink = next(p for p in models.prompts if "Best cards so far" in p)
+    assert "Good3" in rethink
+    assert "Bad1" in rethink
     assert sorted(models.judged) == sorted(set(models.judged))
 
 
 async def test_stops_at_the_round_limit() -> None:
-    index = _index(["Good1", "Good2", "Good3"], "")
+    index = _index(["Bad1", "Bad2", "Bad3", "Good1", "Good2", "Good3"], "")
     plans = [[_angle(cards=[n])] for n in ("Good1", "Good2", "Good3")]
     search, messages = _search(FakeModels(plans), index, _settings(card_search_max_rounds=2))
     top = await search.run("q", FilterState())
@@ -245,7 +248,7 @@ async def test_fails_when_no_card_can_be_judged() -> None:
     search, _ = _search(models, _index(["Good5"], ""), _settings())
     with pytest.raises(DecisionError):
         await search.run("q", FilterState())
-    assert search.loop_usages[0].total_cost_usd == pytest.approx(0.001)
+    assert search.loop_usages[0].total_cost_usd == pytest.approx(0.002)
 
 
 async def test_cancel_keeps_what_was_found() -> None:
@@ -271,7 +274,7 @@ async def test_costs_are_recorded_per_round() -> None:
     search, _ = _search(models, index, _settings(card_search_max_rounds=2))
     await search.run("q", FilterState())
     writing, judging = search.loop_usages[0].stages
-    assert (writing.call_count, writing.cost_usd) == (1, pytest.approx(0.001))
+    assert (writing.call_count, writing.cost_usd) == (2, pytest.approx(0.002))
     assert (judging.call_count, judging.cost_usd) == (2, pytest.approx(0.02))
     assert len(search.loop_usages) == 2
 
@@ -309,5 +312,45 @@ async def test_writer_uses_the_fastest_affordable_host_and_reports_time(routing:
     assert provider.get("sort") == ("throughput" if routing == "fastest" else None)
     assert ("max_price" in provider) is (routing == "fastest")
     steps = [step for step, _ in search.timings]
-    assert steps == ["round 1 write", "round 1 rank", "round 1 judge", "final order", "reasons"]
-    assert [c.output_tokens for c in search.writer.calls] == [5, 5]
+    assert "writing (in background)" in steps
+    assert steps[-3:] == ["round 1 judge", "final order", "reasons"]
+    assert [c.output_tokens for c in search.writer.calls] == [5, 5, 5]
+
+
+async def test_keeps_judging_cards_like_the_winners_while_ideas_are_written() -> None:
+    index = _index([f"Good{i}" for i in range(1, 8)] + [f"Bad{i}" for i in range(20)], "")
+    for card in index.cards[:7]:
+        card.oracle_text = "Sacrifice a creature: Scry 1."
+    index = CardIndex([CardRecord(c.id, c, ["commander"], []) for c in index.cards], [], None)
+    models = FakeModels([[_angle(name="Late idea")], [_angle(name="Later idea")]])
+    judged_before_ideas: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/chat/completions") and not judged_before_ideas:
+            await asyncio.sleep(0.05)
+            judged_before_ideas.extend(models.judged)
+        return models(request)
+
+    settings = _settings(card_search_round_cards=2)
+    search, _ = _search(models, index, settings)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    search.writer.http = http
+    search.judge = DecisionClient(http, settings)
+    top = await search.run("sacrifice", FilterState())
+
+    assert len(judged_before_ideas) > 2
+    assert all(n.startswith("Good") for n in judged_before_ideas)
+    assert len(top) == 7
+
+
+async def test_one_failed_focus_does_not_lose_the_other() -> None:
+    models = FakeModels([[_angle(cards=["Good1"])]])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if b"Focus: Cards that do it in unusual" in request.content:
+            return httpx.Response(500)
+        return models(request)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    angles = await SearchWriter(http, _settings(), []).plan("q", FilterState())
+    assert [a.cards for a in angles] == [["Good1"]]

@@ -27,6 +27,9 @@ _COLOR_BITS = {"W": 1, "U": 2, "B": 4, "R": 8, "G": 16}
 _BM25_K1 = 1.2
 _BM25_B = 0.6
 _RANK_OFFSET = 60  # Standard constant for reciprocal rank fusion
+_PRIOR_CARDS = 5  # How many average cards a pattern must outweigh before it counts
+_MIN_TRAIT_RATIO = 1.1
+_VECTOR_RIDGE = 10.0  # Higher trusts single judged cards less and what they share more
 _LIST_LENGTH = 1500  # How far down each ranking still counts
 
 
@@ -101,6 +104,7 @@ class _WordIndex:
 
         average = float(lengths.mean()) if self._size else 1.0
         length_factor = _BM25_K1 * (1 - _BM25_B + _BM25_B * lengths / max(average, 1.0))
+        self.members = {term: docs for term, (docs, _) in postings.items()}
         self._postings: dict[str, tuple[NDArray[np.int32], Scores]] = {}
         for term, (docs, amounts) in postings.items():
             ids = np.array(docs, dtype=np.int32)
@@ -116,6 +120,33 @@ class _WordIndex:
                 ids, weights = self._postings[term]
                 scores[ids] += weights
         return scores
+
+
+class _Traits:
+    """Which words, word pairs and tags each card has, for learning from judged cards."""
+
+    def __init__(self, members: Sequence[Sequence[int] | NDArray[np.int32]], size: int) -> None:
+        shared = [m for m in members if len(m) > 1]  # A trait of one card can't lead to another
+        counts = np.array([len(m) for m in shared], np.int64)
+        self._cards = np.concatenate(
+            [np.asarray(m, np.int32) for m in shared] or [np.zeros(0, np.int32)]
+        )
+        self._ids = np.repeat(np.arange(len(shared), dtype=np.int32), counts)
+        self._rates = counts / max(size, 1)
+        self._per_card = np.bincount(self._cards, minlength=size)
+        self._size = size
+
+    def score(self, weights: Scores) -> Scores:
+        """Score every card by the traits that good cards have more often than other cards."""
+        if not len(self._rates):
+            return np.zeros(self._size, np.float32)
+        found = np.bincount(self._ids, weights=weights[self._cards], minlength=len(self._rates))
+        rate = (found + _PRIOR_CARDS * self._rates) / (weights.sum() + _PRIOR_CARDS)
+        ratio = rate / self._rates
+        # Traits barely more common among good cards are noise.
+        lift = np.where(ratio > _MIN_TRAIT_RATIO, np.log(ratio), 0) * rate
+        totals = np.bincount(self._cards, weights=lift[self._ids], minlength=self._size)
+        return (totals / np.sqrt(self._per_card + 1)).astype(np.float32)
 
 
 class CardIndex:
@@ -142,6 +173,9 @@ class CardIndex:
             if members:
                 self._tags[tag.slug] = np.array(members, dtype=np.int32)
                 self.tag_descriptions[tag.slug] = tag.description
+
+        self._traits = _Traits([*self._words.members.values(), *self._tags.values()], len(records))
+        del self._words.members
 
         self._by_name: dict[str, int] = {}
         for i, card in enumerate(self.cards):
@@ -245,6 +279,27 @@ class CardIndex:
         merged = np.zeros(len(self), np.float32)
         if self.vectors is not None:
             self._add_ranking(merged, self.vectors @ vector, allowed)
+        return merged
+
+    def rank_learned(self, judged: dict[int, float], allowed: Mask) -> Scores:
+        """Rank every card by its likeness to the judged cards that fit.
+
+        `judged` maps a card's position to how well it did, from 0 (doesn't fit) to 1.
+        """
+        merged = np.zeros(len(self), np.float32)
+        positions = np.fromiter(judged, np.int64, len(judged))
+        values = np.fromiter(judged.values(), np.float32, len(judged))
+        if not (values > 0).any():
+            return merged
+        weights = np.zeros(len(self), np.float32)
+        weights[positions] = values
+        self._add_ranking(merged, self._traits.score(weights), allowed)
+        if self.vectors is not None:
+            # Ridge regression on the judged cards, so misses push lookalikes down.
+            known = self.vectors[positions]
+            kernel = known @ known.T + _VECTOR_RIDGE * np.eye(len(known), dtype=np.float32)
+            direction = (known.T @ np.linalg.solve(kernel, values)).astype(np.float32)
+            self._add_ranking(merged, self.vectors @ direction, allowed)
         return merged
 
 

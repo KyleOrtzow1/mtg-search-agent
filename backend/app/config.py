@@ -101,14 +101,16 @@ class Settings(BaseSettings):
     embedding_max_retries: int = Field(default=3, ge=0)
 
     # Search loop
-    card_search_max_rounds: int = Field(default=6, ge=1)
-    card_search_first_round_cards: int = Field(default=400, ge=1)
+    card_search_max_rounds: int = Field(default=10, ge=1)
+    # A search always hears back from the writing model this often before it may stop.
+    card_search_min_rethinks: int = Field(default=1, ge=0)
+    card_search_planned_cards: int = Field(default=400, ge=1)  # When there are new ideas
     card_search_round_cards: int = Field(default=200, ge=1)
     # If the filters leave this many cards or fewer, judge them all instead of searching.
     card_search_judge_all_limit: int = Field(default=1500, ge=0)
     card_search_top_size: int = Field(default=20, ge=1)
     card_search_spot_check_cards: int = Field(default=60, ge=0)
-    search_max_angles: int = Field(default=6, ge=1)
+    search_max_angles_per_focus: int = Field(default=3, ge=1)
 
     search_query_max_length: int = Field(default=500, ge=1)
 
