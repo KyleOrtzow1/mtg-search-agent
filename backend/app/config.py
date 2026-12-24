@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     model_retry_backoff_seconds: float = Field(default=1.0, ge=0)
 
     # Ranking
+    # The ranking model checks this many of the best cards again before they are put in order,
+    # because the cheaper judging model lets in some that only look right.
+    ranking_second_look: int = Field(default=60, ge=0)
     ranking_finalists: int = Field(default=40, ge=1)
     # True: every card that does the job ranks above every card that only helps.
     # False: a great helper can beat a weak card that does it.

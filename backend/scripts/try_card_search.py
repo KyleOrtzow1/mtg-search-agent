@@ -160,7 +160,8 @@ async def main() -> int:
         meaning = "with" if index.vectors is not None else "WITHOUT"
         print(f"{len(index)} cards ready in {time.monotonic() - start:.0f} s, {meaning} meaning")
 
-        for model in args.models or [settings.decision_model]:
+        default = f"{settings.decision_model}+{settings.ranking_model}"
+        for model in args.models or [default]:
             judge, _, ranker = model.partition("+")
             model_settings = settings.model_copy(
                 update={"decision_model": judge, "ranking_model": ranker}

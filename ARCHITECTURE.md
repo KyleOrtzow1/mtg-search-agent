@@ -202,7 +202,8 @@ AGAIN     back to RANK. The first round uses the player's own words.
 STOP      when the writing model's newest angles, after at least one rethink, add nothing to
       |   the top 20 and neither do 60 random cards the search passed over. At most 10 rounds.
       v
-FINISH    the top 40 are compared side by side for the final order, and the writing model
+FINISH    a more careful decision model checks the top 60 again, because the cheap one lets in
+          some cards that only look right. The top 40 are compared side by side for the final order, and the writing model
           writes a short reason for each.
 ```
 
@@ -217,7 +218,7 @@ If the filters leave 1,500 cards or fewer, all of them are judged and there is n
 | Job | Model | Code |
 |---|---|---|
 | Judge which cards fit | `typesafe/jev-1.16` | `scorer.py`, `decision_client.py` |
-| Rate and rank the cards that fit | `google/gemini-decision-2` | `scorer.py`, `decision_client.py` |
+| Rate the cards that fit, check the best 60 again, order the top 40 | `google/gemini-decision-2` | `scorer.py`, `decision_client.py` |
 | Plan, rethink, write reasons | `deepseek/deepseek-v4.1-flash-1214` | `writer.py` |
 | Match by meaning | `openai/text-embedding-3-small` | `embeddings.py` |
 

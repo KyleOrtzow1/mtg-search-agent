@@ -286,6 +286,14 @@ def test_order_by_fit_drops_cards_that_do_not_fit() -> None:
     assert [s.card.name for s in order_by_fit(scores, True)] == ["Doer", "Helper"]
 
 
+async def test_a_card_that_may_not_do_the_job_cannot_win_on_strength() -> None:
+    settings = _settings()
+    judge = FakeJudge({}, {"Unsure": 9, "Sure": 2, "Weak": 1})
+    scores = [_score("Unsure", 0.45, 0.2), _score("Sure", 0.95), _score("Weak", 0.95)]
+    result = await rank_finalists("q", scores, _client(judge, settings), settings)
+    assert [s.card.name for s in result.ranked] == ["Sure", "Unsure", "Weak"]
+
+
 async def test_better_card_beats_slightly_higher_fit() -> None:
     settings = _settings()
     judge = FakeJudge({}, {"Shatter": 1, "Vandalblast": 3, "Smash": 2})

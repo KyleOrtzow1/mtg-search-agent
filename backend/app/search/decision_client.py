@@ -106,7 +106,7 @@ class DecisionClient:
             "questions": {q.name: q.to_payload() for q in questions},
         }
         try:
-            body = await post_json(
+            reply = await post_json(
                 self._http,
                 provider.url,
                 headers={
@@ -120,12 +120,13 @@ class DecisionClient:
             )
         except ModelAPIError as exc:
             raise DecisionError(f"Decision request failed: {exc}") from exc
-        return self._parse(body, questions)
+        return self._parse(reply.body, questions, reply.copies)
 
     def _parse(
         self,
         body: Any,  # noqa: ANN401 - whatever JSON the provider sends
         questions: list[Question],
+        copies: int,
     ) -> DecisionResponse:
         try:
             raw_answers = body["answers"]
@@ -152,9 +153,9 @@ class DecisionClient:
         return DecisionResponse(
             answers=answers,
             usage=DecisionUsage(
-                input_tokens=input_tokens,
-                cached_tokens=cached_tokens,
-                cost_usd=cost_usd,
-                call_count=1,
+                input_tokens=input_tokens * copies,
+                cached_tokens=cached_tokens * copies,
+                cost_usd=cost_usd * copies,
+                call_count=copies,
             ),
         )

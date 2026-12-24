@@ -83,6 +83,11 @@ class CardScore:
         """0 to 1. Helping counts for half as much as doing."""
         return self.does + 0.5 * self.helps
 
+    @property
+    def certainty(self) -> float:
+        """0 to 1. How sure the model was that the card does the job, or at least helps."""
+        return self.does if self.fit is Fit.does else self.does + self.helps
+
 
 @dataclass(frozen=True)
 class ScoringResult:
@@ -324,7 +329,11 @@ async def rank_finalists(
         points[b].append(answer["second"] + 0.5 * answer["same"])
 
     complete = len(answers) == len(pairs)
-    quality = [sum(p) / len(p) if p else 0.0 for p in points]
+    # Being cheap or strong can't lift a card to the top if it may not even do the job.
+    quality = [
+        s.certainty * (sum(p) / len(p) if p else 0.0)
+        for s, p in zip(finalists, points, strict=True)
+    ]
     order = sorted(
         range(len(finalists)),
         key=lambda i: (groups[i], -quality[i], -finalists[i].fit_score, finalists[i].card.name),

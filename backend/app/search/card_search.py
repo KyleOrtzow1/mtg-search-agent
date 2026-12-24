@@ -13,7 +13,7 @@ import random
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -403,8 +403,35 @@ class CardSearch:
 
     # --- Final order and reasons ---
 
+    async def _second_look(self, user_query: str) -> list[Judgment]:
+        """Have the ranking model check the best cards again. Returns the ones that still fit."""
+        candidates = self._ordered()
+        size = self.settings.ranking_second_look
+        if self.ranker.model == self.judge.model or not size or self.cancel_event.is_set():
+            return candidates
+        by_id = {j.score.card.id: j for j in candidates[:size]}
+        with self._timed("second look"):
+            scored = await score_cards(
+                user_query,
+                [j.score.card for j in by_id.values()],
+                [],
+                self.ranker,
+                self.settings,
+            )
+        self._spend(self.ranker, scored.usage)
+        # A card the model couldn't check keeps its first judgment.
+        for score in scored.scores:
+            checked = replace(by_id[score.card.id], score=score)
+            by_id[score.card.id] = checked
+            self._judged[checked.position] = checked
+            self.results[score.card.id] = checked.to_result()
+        rejected = [j.to_result() for j in by_id.values() if not j.fits]
+        if rejected:
+            await self.emit(EvaluationBatchMessage(results=rejected))
+        return order_judgments(list(by_id.values()), self.settings.ranking_does_before_helps)
+
     async def _finish(self, user_query: str) -> list[CardResult]:
-        finalists = self._ordered()[: self.settings.ranking_finalists]
+        finalists = (await self._second_look(user_query))[: self.settings.ranking_finalists]
         if not finalists:
             return []
         if self.cancel_event.is_set():

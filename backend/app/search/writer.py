@@ -268,7 +268,7 @@ class SearchWriter:
                 "completion": settings.writer_max_output_price,
             }
         start = time.monotonic()
-        body = await post_json(
+        reply = await post_json(
             self.http,
             f"{OPENROUTER_URL}/chat/completions",
             headers={"Authorization": f"Bearer {settings.decision_api_key}"},
@@ -295,7 +295,8 @@ class SearchWriter:
             backup_after_seconds=settings.writer_backup_after_seconds,
         )
         try:
-            self._count(body.get("usage") or {}, str(body.get("provider")), start)
+            body = reply.body
+            self._count(body.get("usage") or {}, str(body.get("provider")), start, reply.copies)
             content = body["choices"][0]["message"]["content"]
             # Some hosts wrap the JSON in a Markdown code block anyway.
             content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
@@ -304,7 +305,7 @@ class SearchWriter:
             detail = "invalid fields" if isinstance(exc, ValidationError) else repr(exc)
             raise ModelAPIError(f"Unreadable reply from the writing model: {detail}") from exc
 
-    def _count(self, usage: dict[str, object], host: str, start: float) -> None:
+    def _count(self, usage: dict[str, object], host: str, start: float, copies: int) -> None:
         def number(source: object, key: str) -> int:
             value = source.get(key) if isinstance(source, dict) else None
             return int(value) if isinstance(value, int | float) else 0
@@ -314,11 +315,11 @@ class SearchWriter:
         cached = number(usage.get("prompt_tokens_details"), "cached_tokens")
         cost = usage.get("cost")
         self.calls.append(WriterCall(host, time.monotonic() - start, prompt, cached, output))
-        self._usage.input_tokens += prompt
-        self._usage.output_tokens += output
-        self._usage.cached_tokens += cached
-        self._usage.call_count += 1
-        self._usage.cost_usd += (
+        self._usage.input_tokens += prompt * copies
+        self._usage.output_tokens += output * copies
+        self._usage.cached_tokens += cached * copies
+        self._usage.call_count += copies
+        self._usage.cost_usd += copies * (
             float(cost)
             if isinstance(cost, int | float)
             else calculate_cost(self.settings.writer_model, prompt, output, cached)

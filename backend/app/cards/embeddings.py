@@ -33,7 +33,7 @@ async def embed(texts: list[str], http: httpx.AsyncClient, settings: Settings) -
 
     async def _embed(chunk: list[str]) -> Vector:
         async with semaphore:
-            body = await post_json(
+            reply = await post_json(
                 http,
                 f"{OPENROUTER_URL}/embeddings",
                 headers={"Authorization": f"Bearer {settings.decision_api_key}"},
@@ -48,7 +48,7 @@ async def embed(texts: list[str], http: httpx.AsyncClient, settings: Settings) -
                 backoff_seconds=settings.model_retry_backoff_seconds,
             )
         try:
-            rows = sorted(body["data"], key=lambda row: row["index"])
+            rows = sorted(reply.body["data"], key=lambda row: row["index"])
             vectors = np.stack([_decode(row["embedding"]) for row in rows])
         except (KeyError, TypeError, ValueError) as exc:
             raise ModelAPIError(f"Unreadable embedding reply: {exc!r}") from exc

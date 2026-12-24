@@ -33,6 +33,7 @@ def _settings(**overrides: object) -> Settings:
         "card_search_round_cards": 4,
         "card_search_top_size": 3,
         "card_search_spot_check_cards": 0,
+        "ranking_second_look": 0,
     }
     return Settings(**(base | overrides))  # pyright: ignore[reportArgumentType]
 
@@ -360,7 +361,12 @@ async def test_one_failed_focus_does_not_lose_the_other() -> None:
 
 async def test_a_second_model_can_rate_and_rank() -> None:
     models = FakeModels([[_angle(cards=["Good1", "Good2"])]])
-    settings = _settings(card_search_max_rounds=1, decision_model="cheap", ranking_model="careful")
+    settings = _settings(
+        card_search_max_rounds=1,
+        ranking_second_look=10,
+        decision_model="cheap",
+        ranking_model="careful",
+    )
     asked: dict[str, set[str]] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -376,9 +382,32 @@ async def test_a_second_model_can_rate_and_rank() -> None:
     search.ranker = DecisionClient(http, settings, settings.ranking_model)
     await search.run("q", FilterState())
 
-    assert asked == {"cheap": {"fit"}, "careful": {"rank"}}
+    assert asked == {"cheap": {"fit"}, "careful": {"fit", "rank"}}
     assert {s.model for s in search.loop_usages[0].stages} == {
         settings.writer_model,
         "cheap",
         "careful",
     }
+
+
+async def test_the_ranking_model_can_reject_what_the_judge_let_in() -> None:
+    models = FakeModels([[_angle(cards=["Good1", "Good2"])]])
+    settings = _settings(card_search_max_rounds=1, ranking_second_look=10)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/decisions"):
+            body = json.loads(request.content)
+            if body["model"] == settings.ranking_model:
+                # The careful model says that Good2 doesn't fit after all.
+                body = json.loads(request.content.replace(b"(Good2)", b"(Bad2)"))
+                request = httpx.Request("POST", request.url, json=body)
+        return models(request)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    search, _ = _search(models, _index(["Good1", "Good2"], ""), settings)
+    search.judge = DecisionClient(http, settings)
+    search.ranker = DecisionClient(http, settings, settings.ranking_model)
+    top = await search.run("q", FilterState())
+
+    assert [c.name for c in top] == ["Good1"]
+    assert {r.name: r.relevant for r in search.results.values()} == {"Good1": True, "Good2": False}
