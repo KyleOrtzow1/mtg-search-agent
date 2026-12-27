@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
 
     # Let anyone with a Google account in. Otherwise only the emails below, separated by commas,
-    # and none at all if it is empty.
+    # and none at all if it is empty. The people listed have no searches_per_user_per_day limit.
     open_signup: bool = False
     beta_whitelist_emails: str = ""
 
