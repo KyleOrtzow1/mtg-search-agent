@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import and_, case, delete, func, insert, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.access import is_invited
 from app.config import Settings
 from app.models import DeletedAccountSearch, SearchSession, User
 
@@ -58,7 +59,8 @@ async def search_refusal(
 ) -> str | None:
     """Why this user can't search now, or None if they can.
 
-    `running_user_ids` is everyone with a search running, including the one asking.
+    `running_user_ids` is everyone with a search running, including the one asking. People on the
+    invite list have no limit of their own, but the site's budget still applies to them.
     """
     since = datetime.now(UTC) - _WINDOW
     await _forget_old_deleted_accounts(db, since)
@@ -80,8 +82,8 @@ async def search_refusal(
             SearchSession.user_id == user.id, SearchSession.created_at >= since, _counts
         )
     )
-    if (searches or 0) + deleted_searches >= settings.searches_per_user_per_day:
-        limit = settings.searches_per_user_per_day
+    limit = settings.searches_per_user_per_day
+    if (searches or 0) + deleted_searches >= limit and not is_invited(user.email, settings):
         return f"You’ve used all {limit} of your searches for the last 24 hours. Try again later."
 
     # A search only reports its cost at the end. Until then, assume it costs the reserve. Ones

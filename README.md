@@ -135,7 +135,8 @@ Every search is paid for with your OpenRouter key. A typical one costs about $0.
 search is refused when:
 
 - that person has made `SEARCHES_PER_USER_PER_DAY` searches in the last 24 hours. Stopped and
-  failed ones count, unless they failed before spending anything
+  failed ones count, unless they failed before spending anything. People listed in
+  `BETA_WHITELIST_EMAILS` don't have this limit
 - the whole site has spent `SITE_DAILY_BUDGET_USD` in the last 24 hours
 - `MAX_RUNNING_SEARCHES` searches are running, or that person already has one running
 
@@ -187,9 +188,9 @@ coordination first. Do not raise the worker count until that work is done.
 | `JWT_SECRET` | yes | — | Min 32-char random string; must not be the sentinel default |
 | `AUTH_COOKIE_SECURE` | no | `true` | Must be `true` when `APP_ENV=production`; set `false` only for local HTTP dev |
 | `CORS_ALLOW_ORIGINS` | no | `http://localhost:3000` | Comma-separated list of allowed origins; production rejects localhost entries |
-| `OPEN_SIGNUP` | no | `false` | `true` lets in anyone with a Google account and ignores the list below |
-| `BETA_WHITELIST_EMAILS` | no | `""` (blocks all) | Comma-separated allowed email addresses |
-| `SEARCHES_PER_USER_PER_DAY` | no | `20`, public site `3` | Searches one person can make in 24 hours |
+| `OPEN_SIGNUP` | no | `false` | `true` lets in anyone with a Google account, not only the list below |
+| `BETA_WHITELIST_EMAILS` | no | `""` (blocks all) | Comma-separated email addresses that may sign in. They have no `SEARCHES_PER_USER_PER_DAY` limit, even when `OPEN_SIGNUP` is `true` |
+| `SEARCHES_PER_USER_PER_DAY` | no | `20`, public site `3` | Searches one person can make in 24 hours, unless they are in `BETA_WHITELIST_EMAILS` |
 | `SITE_DAILY_BUDGET_USD` | no | `5`, public site `0.20` | What the whole site may spend on searches in 24 hours |
 | `MAX_RUNNING_SEARCHES` | no | `3` | Searches that can run at once, across everyone |
 | `BACKEND_PORT` | no | `8000` | Host-side port for the backend container |

@@ -69,6 +69,27 @@ async def test_stopped_and_failed_searches_count(db_session: AsyncSession) -> No
     assert await search_refusal(db_session, other, [other.id], _settings()) is None
 
 
+async def test_invited_people_have_no_limit_of_their_own(db_session: AsyncSession) -> None:
+    invited, other = await _user(db_session), await _user(db_session)
+    settings = _settings(open_signup=True, beta_whitelist_emails=invited.email.upper())
+    for user in (invited, other):
+        for _ in range(3):
+            await _searched(db_session, user)
+
+    assert await search_refusal(db_session, invited, [invited.id], settings) is None
+    refusal = await search_refusal(db_session, other, [other.id], settings)
+    assert refusal is not None
+    assert "all 3" in refusal
+
+
+async def test_site_budget_applies_to_invited_people(db_session: AsyncSession) -> None:
+    invited = await _user(db_session)
+    await _searched(db_session, invited, cost=1)
+    settings = _settings(beta_whitelist_emails=invited.email)
+    refusal = await search_refusal(db_session, invited, [invited.id], settings)
+    assert refusal == SITE_BUDGET_SPENT
+
+
 async def test_old_searches_and_free_failures_do_not_count(db_session: AsyncSession) -> None:
     user = await _user(db_session)
     for _ in range(3):
