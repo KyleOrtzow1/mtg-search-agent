@@ -7,6 +7,7 @@ import { useSearchContext } from '../search/SearchProvider';
 import { SEARCH_BOX_ID, SEARCH_MAX_LENGTH } from '../search/constants';
 import { focusSearchBox } from '../search/focusSearchBox';
 import FilterRail from './FilterRail';
+import Logo from './Logo';
 
 function HeaderSearch() {
 	const { query, setQuery, runSearch, isSearching } = useSearchContext();
@@ -88,6 +89,7 @@ export default function AppShell() {
 		<div className="app">
 			<header className={cx('site-header', isLanding && 'is-landing')}>
 				<Link className="site-name" to="/search" onClick={openSearch}>
+					<Logo />
 					Spellseek
 				</Link>
 				{!isLanding && <HeaderSearch />}
