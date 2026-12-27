@@ -1,8 +1,7 @@
 import type { Card, CardResult } from './generated';
 
 export type ResultEvaluationState = 'pending' | 'evaluated';
-export type ResultSortField = 'score' | 'cmc';
-export type SortDirection = 'asc' | 'desc';
+export type ResultSortField = 'score' | 'name' | 'cost';
 
 export interface ResultCardItem {
 	id: string;

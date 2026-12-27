@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 
 class StageUsage(BaseModel):
+    # "decision" only appears in searches saved before the search used our own card copy.
     stage_name: Literal["query_generation", "evaluation", "decision"]
     model: str
     prompt_tokens: int

@@ -1,102 +1,65 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../api/client';
-import type { CardType, Color, FilterState, Format } from '../types/generated';
-import type { ColorFilterMode } from '../types/utils';
+import { NO_FILTERS, normalizeFilters } from '../lib/filters';
+import type { FilterState } from '../types/generated';
 
-const DEFAULT_FILTER_STATE: FilterState = {
-	colors: [],
-	format: null,
-	maxCmc: null,
-	cardTypes: [],
-	colorFilterMode: 'identity',
-};
+const SAVE_DELAY_MS = 500;
 
-export function useFilters() {
-	const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
-	const hasLoadedPrefs = useRef(false);
-	const skipNextSave = useRef(false);
-
-	useEffect(() => {
-		apiClient
-			.get<FilterState>('/api/preferences')
-			.then((prefs) => {
-				skipNextSave.current = true;
-				setFilters({
-					colors: prefs.colors ?? [],
-					format: prefs.format ?? null,
-					maxCmc: prefs.maxCmc ?? null,
-					cardTypes: prefs.cardTypes ?? [],
-					colorFilterMode: prefs.colorFilterMode ?? 'identity',
-				});
-				hasLoadedPrefs.current = true;
-			})
-			.catch(() => {
-				hasLoadedPrefs.current = true;
-			});
-	}, []);
+/**
+ * Holds the search filters. For a signed-in user they start from the saved
+ * preferences and edits are saved back. Filters chosen before signing in win
+ * over the saved ones, so signing in never changes a search under the user.
+ */
+export function useFilters(userId: string | null) {
+	const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
+	const [loadedFor, setLoadedFor] = useState<string | null>(null);
+	const hasUnsavedEdit = useRef(false);
 
 	useEffect(() => {
-		if (!hasLoadedPrefs.current) return;
-		if (skipNextSave.current) {
-			skipNextSave.current = false;
+		if (!userId) {
+			hasUnsavedEdit.current = false;
+			setLoadedFor(null);
+			setFilters(NO_FILTERS);
 			return;
 		}
+		let isCancelled = false;
+		apiClient
+			.get<FilterState>('/api/preferences')
+			.then((saved) => {
+				if (!isCancelled && !hasUnsavedEdit.current) setFilters(normalizeFilters(saved));
+			})
+			.catch(() => {
+				// Saved filters are a convenience; searching works without them.
+			})
+			.finally(() => {
+				if (!isCancelled) setLoadedFor(userId);
+			});
+		return () => {
+			isCancelled = true;
+		};
+	}, [userId]);
+
+	const ready = userId !== null && loadedFor === userId;
+
+	useEffect(() => {
+		if (!ready || !hasUnsavedEdit.current) return;
 		const timer = setTimeout(() => {
+			hasUnsavedEdit.current = false;
 			apiClient.put('/api/preferences', filters).catch(() => {});
-		}, 500);
+		}, SAVE_DELAY_MS);
 		return () => clearTimeout(timer);
-	}, [filters]);
+	}, [filters, ready]);
 
-	const setColor = useCallback((color: Color, checked: boolean) => {
-		setFilters((prev) => {
-			const current = prev.colors ?? [];
-			return {
-				...prev,
-				colors: checked ? [...current, color] : current.filter((c) => c !== color),
-			};
-		});
-	}, []);
-
-	const setFormat = useCallback((format: Format | null) => {
-		setFilters((prev) => ({ ...prev, format }));
-	}, []);
-
-	const setMaxCmc = useCallback((maxCmc: number | null) => {
-		setFilters((prev) => ({ ...prev, maxCmc }));
-	}, []);
-
-	const setCardTypes = useCallback((cardType: CardType, checked: boolean) => {
-		setFilters((prev) => {
-			const current = prev.cardTypes ?? [];
-			return {
-				...prev,
-				cardTypes: checked ? [...current, cardType] : current.filter((t) => t !== cardType),
-			};
-		});
-	}, []);
-
-	const setColorFilterMode = useCallback((colorFilterMode: ColorFilterMode) => {
-		setFilters((prev) => ({ ...prev, colorFilterMode }));
-	}, []);
-
-	const savePreferences = useCallback(() => {
-		apiClient.put('/api/preferences', filters).catch(() => {
-			// silently fail — preferences save is best-effort
-		});
-	}, [filters]);
-
+	/** An edit by the user, saved as their preference. */
 	const updateFilters = useCallback((updated: FilterState) => {
+		hasUnsavedEdit.current = true;
 		setFilters(updated);
 	}, []);
 
-	return {
-		filters,
-		updateFilters,
-		setColor,
-		setFormat,
-		setMaxCmc,
-		setCardTypes,
-		setColorFilterMode,
-		savePreferences,
-	};
+	/** Shows another search's filters without saving them as the preference. */
+	const showFilters = useCallback((shown: FilterState) => {
+		setFilters(normalizeFilters(shown));
+	}, []);
+
+	return { filters, ready, updateFilters, showFilters };
 }

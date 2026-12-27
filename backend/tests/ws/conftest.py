@@ -31,6 +31,7 @@ import pytest
 import pytest_asyncio
 from app.auth.jwt import create_refresh_token, hash_token_id
 from app.auth.router import REFRESH_COOKIE_NAME
+from app.cards.store import CardStore
 from app.config import get_settings
 from app.dependencies import get_db
 from app.main import app
@@ -40,10 +41,8 @@ from app.schemas.websocket import (
     SearchCompleteMessage,
     SearchStartedMessage,
 )
-from app.scryfall.client import ScryfallClient
 from httpx_ws import aconnect_ws
 from httpx_ws.transport import ASGIWebSocketTransport
-from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # ---------------------------------------------------------------------------
@@ -178,15 +177,13 @@ async def ws_setup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
         yield db_session
 
     app.state.active_searches = {}
-    app.state.openai = MagicMock(spec=AsyncOpenAI)
-    app.state.scryfall = MagicMock(spec=ScryfallClient)
-    app.state.tags = []
+    app.state.http = MagicMock(spec=httpx.AsyncClient)
+    app.state.card_store = MagicMock(spec=CardStore)
     app.dependency_overrides[get_db] = _override_get_db
     try:
         yield
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.state.active_searches = {}
-        app.state.openai = MagicMock(spec=AsyncOpenAI)
-        app.state.scryfall = MagicMock(spec=ScryfallClient)
-        app.state.tags = []
+        app.state.http = MagicMock(spec=httpx.AsyncClient)
+        app.state.card_store = MagicMock(spec=CardStore)

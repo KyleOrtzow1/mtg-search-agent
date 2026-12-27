@@ -23,9 +23,23 @@ function isKnownColor(color: string): color is (typeof KNOWN_COLORS)[number] {
 export type SearchStatus = 'idle' | 'connecting' | 'searching' | 'complete' | 'cancelled' | 'error';
 export type SearchPhase = 'generating' | 'searching' | 'evaluating';
 
+/** One place the search looked. Counts are null until they are known. */
+export interface SearchRound {
+	/** In words, what this round looked for. */
+	query: string;
+	explanation: string;
+	read: number | null;
+	fits: number | null;
+}
+
 export interface SearchState {
+	/** Goes up by one with every search started. */
+	searchId: number;
 	status: SearchStatus;
 	submittedQuery: string | null;
+	submittedFilters: FilterState | null;
+	rounds: SearchRound[];
+	stopping: boolean;
 	currentLoop: number;
 	maxLoops: number;
 	phase: SearchPhase | null;
@@ -33,14 +47,20 @@ export interface SearchState {
 	evalProgress: { evaluated: number; total: number } | null;
 	stats: EvalStats | null;
 	cards: ResultCardItem[];
+	/** The last card found to fit. */
+	latestFitId: string | null;
 	error: string | null;
 }
 
 const DEFAULT_MAX_LOOPS = 5;
 
 const INITIAL_STATE: SearchState = {
+	searchId: 0,
 	status: 'idle',
 	submittedQuery: null,
+	submittedFilters: null,
+	rounds: [],
+	stopping: false,
 	currentLoop: 0,
 	maxLoops: DEFAULT_MAX_LOOPS,
 	phase: null,
@@ -48,8 +68,15 @@ const INITIAL_STATE: SearchState = {
 	evalProgress: null,
 	stats: null,
 	cards: [],
+	latestFitId: null,
 	error: null,
 };
+
+function updateLastRound(rounds: SearchRound[], change: Partial<SearchRound>): SearchRound[] {
+	return rounds.map((round, index) =>
+		index === rounds.length - 1 ? { ...round, ...change } : round
+	);
+}
 
 function appendPendingCards(existing: ResultCardItem[], cards: Card[]): ResultCardItem[] {
 	const next = [...existing];
@@ -92,6 +119,15 @@ function mergeEvaluatedCards(existing: ResultCardItem[], results: CardResult[]):
 	}
 
 	return [...existingById.values()].sort((a, b) => a.insertionIndex - b.insertionIndex);
+}
+
+/** Orders the search's final picks as the server ranked them, so equal scores keep that order. */
+function putFirst(cards: ResultCardItem[], ranked: CardResult[]): ResultCardItem[] {
+	const ranks = new Map(ranked.map((card, index) => [card.id, index]));
+	const rankOf = (card: ResultCardItem) => ranks.get(card.id) ?? ranked.length;
+	return [...cards]
+		.sort((a, b) => rankOf(a) - rankOf(b) || a.insertionIndex - b.insertionIndex)
+		.map((card, insertionIndex) => ({ ...card, insertionIndex }));
 }
 
 function buildAccumulatedStats(
@@ -175,7 +211,13 @@ export function useSearch() {
 
 	const startSearch = useCallback((query: string, filters: FilterState) => {
 		wsRef.current?.close();
-		setState({ ...INITIAL_STATE, status: 'connecting', submittedQuery: query });
+		setState((prev) => ({
+			...INITIAL_STATE,
+			searchId: prev.searchId + 1,
+			status: 'connecting',
+			submittedQuery: query,
+			submittedFilters: filters,
+		}));
 
 		const ws = createSearchWebSocket();
 		wsRef.current = ws;
@@ -216,12 +258,26 @@ export function useSearch() {
 					}));
 					break;
 				case 'query_generated':
-					setState((prev) => ({ ...prev, currentQuery: msg.query, phase: 'searching' }));
+					setState((prev) => ({
+						...prev,
+						currentQuery: msg.query,
+						rounds: [
+							...prev.rounds,
+							{
+								query: msg.query,
+								explanation: msg.explanation,
+								read: null,
+								fits: null,
+							},
+						],
+						phase: 'searching',
+					}));
 					break;
-				case 'scryfall_results':
+				case 'cards_found':
 					setState((prev) => ({
 						...prev,
 						cards: appendPendingCards(prev.cards, msg.cards),
+						rounds: updateLastRound(prev.rounds, { read: msg.new_cards }),
 						phase: 'evaluating',
 					}));
 					break;
@@ -236,28 +292,35 @@ export function useSearch() {
 					setState((prev) => ({
 						...prev,
 						cards: mergeEvaluatedCards(prev.cards, msg.results),
+						latestFitId: msg.results.filter((card) => card.relevant).at(-1)?.id ?? prev.latestFitId,
 					}));
 					break;
 				case 'evaluation_complete':
 					setState((prev) => ({
 						...prev,
 						stats: buildAccumulatedStats(prev.stats, prev.cards, msg.stats),
+						rounds: updateLastRound(prev.rounds, { fits: msg.stats.relevant_count }),
 					}));
 					break;
 				case 'search_complete':
 					setState((prev) => ({
 						...prev,
+						cards: putFirst(prev.cards, msg.top_cards),
 						status: 'complete',
 						phase: null,
 					}));
 					ws.close();
 					break;
 				case 'search_in_progress':
+					// The server sends nothing more about the earlier search on this
+					// connection, so waiting here would look like a search that never ends.
 					setState((prev) => ({
 						...prev,
-						status: 'searching',
-						currentQuery: msg.query,
+						status: 'error',
+						error: `Your earlier search, “${msg.query}”, is still finishing. Try again in a minute.`,
+						phase: null,
 					}));
+					ws.close();
 					break;
 				case 'cancelled':
 					setState((prev) => ({ ...prev, status: 'cancelled', phase: null }));
@@ -281,7 +344,14 @@ export function useSearch() {
 
 	const cancel = useCallback(() => {
 		wsRef.current?.send({ type: 'cancel' });
+		setState((prev) => ({ ...prev, stopping: true }));
 	}, []);
 
-	return { ...state, startSearch, cancel };
+	const reset = useCallback(() => {
+		wsRef.current?.close();
+		wsRef.current = null;
+		setState(INITIAL_STATE);
+	}, []);
+
+	return { ...state, startSearch, cancel, reset };
 }

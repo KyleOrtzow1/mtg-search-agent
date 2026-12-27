@@ -49,6 +49,10 @@ async function parseErrorMessage(res: Response): Promise<string> {
 	return text || res.statusText || String(res.status);
 }
 
+async function readBody<T>(res: Response): Promise<T> {
+	return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
 let inflightRefresh: Promise<string | null> | null = null;
 
 async function attemptRefresh(): Promise<string | null> {
@@ -111,7 +115,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 			if (!retryRes.ok) {
 				throw new ApiError(retryRes.status, await parseErrorMessage(retryRes));
 			}
-			return retryRes.json() as Promise<T>;
+			return readBody<T>(retryRes);
 		}
 	}
 
@@ -119,11 +123,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 		throw new ApiError(res.status, await parseErrorMessage(res));
 	}
 
-	return res.json() as Promise<T>;
+	return readBody<T>(res);
 }
 
 export const apiClient = {
 	get: <T>(path: string) => request<T>('GET', path),
 	post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
 	put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
+	delete: (path: string) => request<void>('DELETE', path),
 };

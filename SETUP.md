@@ -42,7 +42,7 @@ Stand up the polyglot monorepo skeleton so that future work can focus purely on 
 | Database for tests | Real Postgres via `testcontainers` |
 | Test isolation | Transaction rollback with SAVEPOINTs (function-scoped) |
 | Config management | `pydantic-settings` (Pydantic v2) |
-| OpenAI client | Single shared `AsyncOpenAI`, injected via FastAPI `Depends` |
+| Model provider | OpenRouter, called with the shared `httpx.AsyncClient` |
 | Migrations | Alembic, configured for async (`asyncpg`) |
 | Scripts location | `backend/scripts/` (moved from repo root) |
 
@@ -162,7 +162,7 @@ backend/
     __init__.py
     main.py              # FastAPI app, /healthz endpoint only
     config.py            # pydantic-settings Settings class
-    dependencies.py      # get_settings, get_openai_client (stubs)
+    dependencies.py      # FastAPI dependencies
   tests/
     __init__.py
     conftest.py          # testcontainers Postgres fixture, SAVEPOINT session fixture
@@ -274,18 +274,16 @@ The scaffolding pass is "done" when all of the following are true:
 
 ---
 
-## Azure Container Apps deployment notes
+## Runtime sizing notes
 
-These notes capture the runtime assumptions baked into the backend's default
-configuration for the closed-beta Azure deployment. They are the reasons
-behind the values in `backend/app/config.py`, not policy beyond the beta.
+These notes explain the values in `backend/app/config.py`. To run the public site, see
+"Hosting it yourself" in [README.md](./README.md).
 
 **Topology**
 
-- One Azure Container Apps replica running the backend `prod` Dockerfile target.
-- One Azure Database for PostgreSQL Flexible Server, Burstable **B1ms** or
-  **B2s** tier (~50–100 `max_connections`).
-- Frontend hosted separately (Azure Static Web Apps or container-based nginx).
+- One backend container running the `prod` Dockerfile target.
+- One Postgres 16 server with at least 50 `max_connections` (the default is 100).
+- nginx serving the website and passing API and WebSocket traffic to the backend.
 
 **Single-worker constraint**
 
@@ -303,18 +301,17 @@ is:
 workers × (db_pool_size + db_max_overflow) ≤ pg_max_connections
 ```
 
-With `workers=1` that is 15 connections, leaving headroom on a B1ms host for
-Alembic migrations on container start, observability tooling, and any
-operator-driven `psql` sessions. If you scale to a higher Postgres tier,
-raise the defaults via the `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` env vars rather
-than editing the source defaults.
+With `workers=1` that is 15 connections, leaving headroom for Alembic migrations on
+container start, observability tooling, and any operator-driven `psql` sessions. If you
+raise Postgres's `max_connections`, raise the pool via the `DB_POOL_SIZE` /
+`DB_MAX_OVERFLOW` env vars rather than editing the source defaults.
 
 **Evaluation concurrency**
 
-`evaluation_max_concurrency=30` is sized for a single vCPU. The semaphore
-limits in-flight OpenAI calls per search; raising it on a one-CPU host
+`decision_max_concurrency=20` is sized for a single vCPU. The semaphore
+limits in-flight judging calls per search; raising it on a one-CPU host
 inflates tail latency rather than throughput. Override via
-`EVALUATION_MAX_CONCURRENCY` once the host has more CPU.
+`DECISION_MAX_CONCURRENCY` once the host has more CPU.
 
 **Migrations**
 
@@ -322,7 +319,7 @@ inflates tail latency rather than throughput. Override via
 The first request to a fresh container therefore waits on migrations; this is
 intentional and matches the existing Compose setup.
 
-**Beyond the beta**
+**Scaling out**
 
 Scaling out (more replicas, more workers) requires distributed coordination
 for the in-memory WebSocket state — see the parent epic at

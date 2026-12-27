@@ -1,7 +1,7 @@
 [project]
 name = "mtg-search-agent-backend"
 version = "0.1.0"
-description = "MTG Search Agent backend"
+description = "Spellseek backend"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",
@@ -11,13 +11,12 @@ dependencies = [
     "alembic>=1.13.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
-    "openai>=1.0.0",
     "httpx>=0.27.0",
-    "thefuzz[speedup]>=0.22.0",
     "python-jose[cryptography]>=3.3.0",
     "python-multipart>=0.0.9",
     "google-auth>=2.0.0",
     "google-auth-httplib2>=0.2.0",
+    "numpy>=2.0.0",
 ]
 
 [dependency-groups]

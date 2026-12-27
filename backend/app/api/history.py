@@ -13,7 +13,7 @@ from app.schemas.filters import FilterState
 from app.schemas.history import PaginatedResponse, SearchResultItem, SearchSessionSummary
 from app.schemas.search import EvalStats
 from app.schemas.usage import SearchUsage
-from app.search.stats import compute_stats_from_card_results
+from app.search.stats import compute_stats
 
 router = APIRouter(prefix="/api/search", tags=["history"])
 
@@ -182,7 +182,7 @@ async def get_session_stats(
         await db.scalars(select(SearchResult).where(SearchResult.session_id == session_id))
     ).all()
     card_results = [_search_result_to_card_result(r) for r in rows]
-    stats = compute_stats_from_card_results(card_results)
+    stats = compute_stats(card_results)
 
     session.eval_stats = stats.model_dump()
     await db.commit()

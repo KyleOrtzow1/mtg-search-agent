@@ -17,7 +17,7 @@ export type ServerMessage =
   | SearchStartedMessage
   | LoopStartedMessage
   | QueryGeneratedMessage
-  | ScryfallResultsMessage
+  | CardsFoundMessage
   | EvaluationProgressMessage
   | EvaluationBatchMessage
   | EvaluationCompleteMessage
@@ -120,6 +120,17 @@ export interface CardResult {
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
+ * via the `definition` "CardsFoundMessage".
+ */
+export interface CardsFoundMessage {
+  type: "cards_found";
+  total_returned: number;
+  new_cards: number;
+  cached: number;
+  cards: Card[];
+}
+/**
+ * This interface was referenced by `undefined`'s JSON-Schema
  * via the `definition` "DecisionMessage".
  */
 export interface DecisionMessage {
@@ -200,17 +211,6 @@ export interface QueryGeneratedMessage {
   type: "query_generated";
   query: string;
   explanation: string;
-}
-/**
- * This interface was referenced by `undefined`'s JSON-Schema
- * via the `definition` "ScryfallResultsMessage".
- */
-export interface ScryfallResultsMessage {
-  type: "scryfall_results";
-  total_returned: number;
-  new_cards: number;
-  cached: number;
-  cards: Card[];
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
