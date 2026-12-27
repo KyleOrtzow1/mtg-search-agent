@@ -1,12 +1,15 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { USAGE, fakeApi, installGoogle, json, renderApp } from './helpers';
+import { loadGoogle } from '../src/auth/googleSignIn';
+import { USAGE, fakeApi, holdGoogleScript, installGoogle, json, renderApp } from './helpers';
 
 afterEach(() => {
 	Reflect.deleteProperty(window, 'google');
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+	vi.useRealTimers();
 });
 
 describe('signing in', () => {
@@ -37,16 +40,60 @@ describe('signing in', () => {
 		expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
 	});
 
-	it('explains why Google sign-in is unavailable', async () => {
+	it('says when Google sign-in is not set up', async () => {
 		renderApp('/');
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole('button', { name: 'Sign in' }));
 		await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
 		expect(screen.getByRole('alert')).toHaveTextContent('not set up on this site');
+	});
 
-		vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client');
+	it.each([
+		['Google’s script fails to load', 'error'],
+		['a content blocker empties Google’s script', 'load'],
+	])('lets the visitor try again when %s', async (_, event) => {
+		const scripts = holdGoogleScript();
+		renderApp('/');
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+		expect(screen.getByRole('button', { name: 'Loading Google sign-in' })).toBeDisabled();
+		expect(scripts).toHaveLength(1);
+
+		act(() => void scripts[0]?.dispatchEvent(new Event(event)));
+		expect(await screen.findByRole('alert')).toHaveTextContent('did not load');
+
+		await user.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(scripts).toHaveLength(2);
+		installGoogle();
+		act(() => void scripts[1]?.dispatchEvent(new Event('load')));
+		await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+		expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+	});
+
+	it('stops waiting for a Google script that never answers', async () => {
+		const scripts = holdGoogleScript();
+		vi.useFakeTimers();
+		const attempt = expect(loadGoogle()).rejects.toThrow('did not load');
+		await vi.advanceTimersByTimeAsync(10_000);
+		await attempt;
+		expect(scripts).toHaveLength(1);
+	});
+
+	it.each([
+		['popup_failed_to_open', 'Allow pop-ups'],
+		['unknown', 'Sign-in failed'],
+		['popup_closed', null],
+	])('handles the Google window ending with %s', async (type, message) => {
+		installGoogle({ failWith: type });
+		renderApp('/');
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Sign in' }));
 		await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
-		expect(screen.getByRole('alert')).toHaveTextContent('did not load');
+		if (message) expect(screen.getByRole('alert')).toHaveTextContent(message);
+		else expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
 	});
 
 	it.each([

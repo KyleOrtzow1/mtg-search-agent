@@ -141,14 +141,27 @@ export function renderApp(path: string, api = fakeApi()) {
 	return { api, ...render(<App />) };
 }
 
-/** Makes the Google pop-up answer at once. */
-export function installGoogle() {
+/** Makes the Google pop-up answer at once, with a code or with an error type. */
+export function installGoogle({ failWith }: { failWith?: string } = {}) {
 	vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client');
 	window.google = {
 		accounts: {
 			oauth2: {
-				initCodeClient: ({ callback }) => ({ requestCode: () => callback({ code: 'code' }) }),
+				initCodeClient: ({ callback, error_callback }) => ({
+					requestCode: () =>
+						failWith ? error_callback?.({ type: failWith }) : callback({ code: 'code' }),
+				}),
 			},
 		},
 	};
+}
+
+/** Collects Google's script tags without requesting them, so a test decides how each one ends. */
+export function holdGoogleScript(): HTMLScriptElement[] {
+	vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client');
+	const scripts: HTMLScriptElement[] = [];
+	vi.spyOn(document.head, 'append').mockImplementation((...nodes) => {
+		scripts.push(...(nodes as HTMLScriptElement[]));
+	});
+	return scripts;
 }
