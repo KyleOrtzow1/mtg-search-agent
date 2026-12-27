@@ -268,8 +268,8 @@ Search requests are validated before any model call:
 
 ### Google OAuth 2.0 Flow
 
-1. The frontend opens a sign-in pop-up when a signed-out visitor searches or opens History or Settings, and starts Google sign-in from it (Google Identity Services SDK)
-2. User authenticates with Google, frontend receives auth code
+1. The frontend opens a sign-in pop-up when a signed-out visitor searches or opens History or Settings, and sends them from it to Google's own page. No Google script runs on the site, so content blockers can't break sign-in. What they were doing is kept in `sessionStorage`, with a random `state` value
+2. User authenticates with Google, which sends them back to `/signed-in` with an auth code. The frontend checks the `state`, then picks up where they left off
 3. Frontend sends auth code to `POST /api/auth/google/callback`
 4. Backend exchanges code with Google for user info (ID, email, name, avatar)
 5. Backend creates or finds user in `users` table, unless they are blocked (`banned_at`) or signup is invite-only and they aren't invited. Every later request checks this again

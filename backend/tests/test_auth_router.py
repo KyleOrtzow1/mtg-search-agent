@@ -11,6 +11,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+SIGN_IN = {"code": "fake-code", "redirect_uri": "http://localhost:3000/signed-in"}
+
 # All emails used by helpers in this module so existing tests stay passing.
 _COMMON_WHITELIST = [
     "alice@example.com",
@@ -53,7 +55,7 @@ async def _login(
     picture: str | None = "https://example.com/alice.png",
 ) -> dict:
     override_google_user_info(GoogleUserInfo(sub=sub, email=email, name=name, picture=picture))
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake-code"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert resp.status_code == 200, resp.text
     return resp.json()
 
@@ -166,7 +168,7 @@ async def test_callback_sets_refresh_cookie(
     override_google_user_info: Callable[[GoogleUserInfo], None],
 ) -> None:
     override_google_user_info(GoogleUserInfo(sub="s1", email="a@b.com", name="A", picture=None))
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert resp.status_code == 200
     cookie = _extract_refresh_cookie(resp)
     assert cookie  # non-empty JWT string
@@ -189,7 +191,7 @@ async def test_callback_can_set_insecure_refresh_cookie_for_local_dev(
         GoogleUserInfo(sub="s1-local", email="a@b.com", name="A", picture=None)
     )
 
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
 
     assert resp.status_code == 200
     set_cookie = resp.headers.get("set-cookie", "")
@@ -205,7 +207,7 @@ async def test_login_stores_refresh_token_in_db(
     db_session: AsyncSession,
 ) -> None:
     override_google_user_info(GoogleUserInfo(sub="s5", email="e@b.com", name="E", picture=None))
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert resp.status_code == 200
 
     rows = (await db_session.scalars(select(RefreshToken))).all()
@@ -218,7 +220,7 @@ async def test_refresh_returns_new_access_token(
     override_google_user_info: Callable[[GoogleUserInfo], None],
 ) -> None:
     override_google_user_info(GoogleUserInfo(sub="s2", email="b@b.com", name="B", picture=None))
-    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    login_resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     refresh_cookie = _extract_refresh_cookie(login_resp)
 
     resp = await client.post(
@@ -236,7 +238,7 @@ async def test_refresh_rotates_cookie(
     override_google_user_info: Callable[[GoogleUserInfo], None],
 ) -> None:
     override_google_user_info(GoogleUserInfo(sub="s3", email="c@b.com", name="C", picture=None))
-    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    login_resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     first_refresh = _extract_refresh_cookie(login_resp)
 
     refresh_resp = await client.post(
@@ -252,7 +254,7 @@ async def test_refresh_reuse_rejected(
     override_google_user_info: Callable[[GoogleUserInfo], None],
 ) -> None:
     override_google_user_info(GoogleUserInfo(sub="s6", email="f@b.com", name="F", picture=None))
-    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    login_resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     first_cookie = _extract_refresh_cookie(login_resp)
 
     # First use — succeeds and rotates the token
@@ -285,7 +287,7 @@ async def test_logout_clears_cookie(
     override_google_user_info: Callable[[GoogleUserInfo], None],
 ) -> None:
     override_google_user_info(GoogleUserInfo(sub="s4", email="d@b.com", name="D", picture=None))
-    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    login_resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert login_resp.status_code == 200
 
     resp = await client.post("/api/auth/logout")
@@ -305,7 +307,7 @@ async def test_logout_revokes_refresh_token(
     db_session: AsyncSession,
 ) -> None:
     override_google_user_info(GoogleUserInfo(sub="s7", email="g@b.com", name="G", picture=None))
-    login_resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    login_resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     refresh_cookie = _extract_refresh_cookie(login_resp)
 
     # Logout while passing the refresh cookie
@@ -340,7 +342,7 @@ async def test_callback_approved_email_succeeds(
     app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(
         "approved@example.com"
     )
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert resp.status_code == 200
     assert resp.json()["user"]["email"] == "approved@example.com"
 
@@ -355,7 +357,7 @@ async def test_callback_rejected_new_user(
     app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(
         "someone-else@example.com"
     )
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert resp.status_code == 403
 
 
@@ -371,12 +373,12 @@ async def test_callback_revoked_existing_user(
     app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist(
         "revokeme@example.com"
     )
-    first = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    first = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert first.status_code == 200
 
     # Remove from whitelist — second sign-in should be blocked
     app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist()
-    second = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    second = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert second.status_code == 403
 
 
@@ -388,7 +390,7 @@ async def test_callback_whitelist_case_insensitive(
         GoogleUserInfo(sub="case-sub", email="ALICE@EXAMPLE.COM", name="Alice", picture=None)
     )
     app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist("alice@example.com")
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert resp.status_code == 200
 
 
@@ -400,7 +402,7 @@ async def test_callback_empty_whitelist_blocks_all(
         GoogleUserInfo(sub="any-sub", email="anyone@example.com", name="Anyone", picture=None)
     )
     app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist()
-    resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    resp = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert resp.status_code == 403
 
 
@@ -452,7 +454,7 @@ async def test_banned_user_is_shut_out_until_unbanned(
     assert await set_banned(db_session, "ALICE@example.com", True) == 1
     assert await _get_me(client, body["access_token"]) == 403
     assert await _refresh(client) == 403
-    login = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    login = await client.post("/api/auth/google/callback", json=SIGN_IN)
     assert login.status_code == 403
     assert "blocked" in login.json()["detail"]
 

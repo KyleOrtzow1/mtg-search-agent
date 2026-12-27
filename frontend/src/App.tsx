@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth, wasSignedIn } from './auth/AuthProvider';
 import { SignInPromptProvider, useSignInPrompt } from './auth/SignInPrompt';
+import type { GoogleReturn } from './auth/googleRedirect';
 import AppShell, { SearchLayout } from './components/AppShell';
 import HistoryPage from './pages/HistoryPage';
 import LandingPage from './pages/LandingPage';
@@ -45,12 +46,12 @@ function RequireAuth({ title }: { title: string }) {
 	);
 }
 
-export default function App() {
+export default function App({ googleReturn }: { googleReturn: GoogleReturn | null }) {
 	return (
 		<BrowserRouter>
-			<AuthProvider>
-				<SignInPromptProvider>
-					<SearchProvider>
+			<AuthProvider googleReturn={googleReturn}>
+				<SignInPromptProvider googleReturn={googleReturn}>
+					<SearchProvider draft={googleReturn?.search ?? null}>
 						<Routes>
 							<Route element={<AppShell />}>
 								<Route index element={<Entry />} />

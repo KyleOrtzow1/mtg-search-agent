@@ -54,8 +54,8 @@ export default function PrivacyPage() {
 						told who you are, so leave personal details out of your searches.
 					</li>
 					<li>
-						<b>Google</b> handles signing in. Its sign-in code loads with the site, so Google can
-						tell that your browser opened it.
+						<b>Google</b> handles signing in, on its own page. It learns that you use Spellseek when
+						you choose to sign in, not before.
 					</li>
 					<li>
 						<b>Cloudflare</b> carries all traffic between your browser and the site, and counts

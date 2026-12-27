@@ -15,7 +15,7 @@ from app.models import User
 
 _oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/google/callback", auto_error=True)
 
-GoogleUserInfoFetcher = Callable[[str, Settings], Awaitable[GoogleUserInfo]]
+GoogleUserInfoFetcher = Callable[[str, str, Settings], Awaitable[GoogleUserInfo]]
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

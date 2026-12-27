@@ -1,4 +1,5 @@
 import {
+	type MutableRefObject,
 	type ReactNode,
 	createContext,
 	startTransition,
@@ -11,10 +12,9 @@ import {
 	useState,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ApiError } from '../api/client';
 import { getGoogleClientId } from '../config/env';
 import { useAuth } from './AuthProvider';
-import { isGoogleLoaded, loadGoogle } from './googleSignIn';
+import { type GoogleReturn, type SearchDraft, goToGoogle } from './googleRedirect';
 
 export type SignInReason = 'search' | 'history' | 'settings' | 'account';
 
@@ -34,12 +34,6 @@ const WORDS: Record<SignInReason, { title: string; text: string }> = {
 	},
 };
 
-const BUTTON_WORDS = {
-	loading: 'Loading Google sign-in',
-	ready: 'Continue with Google',
-	failed: 'Try again',
-};
-
 interface SignInRequest {
 	reason: SignInReason;
 	onDismiss?: () => void;
@@ -49,17 +43,22 @@ interface SignInPromptValue {
 	askToSignIn: (reason: SignInReason, onDismiss?: () => void) => void;
 	/** From asking until the user has signed in and been taken where they were going. */
 	isAsking: boolean;
+	/** Kept up to date by the search, so it survives the trip to Google. */
+	searchDraft: MutableRefObject<SearchDraft | null>;
 }
 
 const SignInPromptContext = createContext<SignInPromptValue | null>(null);
 
-function SignInDialog({ reason, onDismiss }: { reason: SignInReason; onDismiss: () => void }) {
-	const { login } = useAuth();
-	const [error, setError] = useState<string | null>(null);
-	const [isSigningIn, setIsSigningIn] = useState(false);
-	const [googleStatus, setGoogleStatus] = useState<'loading' | 'ready' | 'failed'>(() =>
-		isGoogleLoaded() || !getGoogleClientId() ? 'ready' : 'loading'
-	);
+interface SignInDialogProps {
+	reason: SignInReason;
+	searchDraft: MutableRefObject<SearchDraft | null>;
+	onDismiss: () => void;
+}
+
+function SignInDialog({ reason, searchDraft, onDismiss }: SignInDialogProps) {
+	const { isSigningIn, signInError } = useAuth();
+	const [setupError, setSetupError] = useState<string | null>(null);
+	const error = setupError ?? signInError;
 	const dialogRef = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	const { title, text } = WORDS[reason];
@@ -75,65 +74,17 @@ function SignInDialog({ reason, onDismiss }: { reason: SignInReason; onDismiss: 
 		};
 	}, []);
 
-	useEffect(() => {
-		if (googleStatus !== 'loading') return;
-		let isCancelled = false;
-		loadGoogle().then(
-			() => {
-				if (!isCancelled) setGoogleStatus('ready');
-			},
-			() => {
-				if (isCancelled) return;
-				setGoogleStatus('failed');
-				setError(
-					'Google sign-in did not load. Check your connection. If you use an ad or content blocker, turn it off for this site.'
-				);
-			}
-		);
-		return () => {
-			isCancelled = true;
-		};
-	}, [googleStatus]);
-
-	// Safari only allows the Google window straight from a tap, so this never waits for the script.
 	function handleSignIn() {
-		setError(null);
 		const clientId = getGoogleClientId();
 		if (!clientId) {
-			setError('Google sign-in is not set up on this site.');
+			setSetupError('Google sign-in is not set up on this site.');
 			return;
 		}
-		const oauth2 = window.google?.accounts?.oauth2;
-		if (!oauth2) {
-			setGoogleStatus('loading');
-			return;
+		try {
+			goToGoogle(clientId, reason, searchDraft.current);
+		} catch {
+			setSetupError('Your browser is blocking storage. Allow cookies for this site and try again.');
 		}
-		const client = oauth2.initCodeClient({
-			client_id: clientId,
-			scope: 'openid email profile',
-			callback: async ({ code }) => {
-				setIsSigningIn(true);
-				try {
-					await login(code);
-				} catch (err) {
-					setIsSigningIn(false);
-					setError(
-						err instanceof ApiError && err.status === 403
-							? err.message
-							: 'Sign-in failed. Please try again.'
-					);
-				}
-			},
-			error_callback: ({ type }) => {
-				if (type === 'popup_closed') return;
-				setError(
-					type === 'popup_failed_to_open'
-						? 'Your browser blocked the Google window. Allow pop-ups for this site and try again.'
-						: 'Sign-in failed. Please try again.'
-				);
-			},
-		});
-		client.requestCode();
 	}
 
 	return (
@@ -155,11 +106,11 @@ function SignInDialog({ reason, onDismiss }: { reason: SignInReason; onDismiss: 
 			)}
 			<button
 				className="sign-in-google"
-				disabled={isSigningIn || googleStatus === 'loading'}
+				disabled={isSigningIn}
 				type="button"
 				onClick={handleSignIn}
 			>
-				{isSigningIn ? 'Signing in' : BUTTON_WORDS[googleStatus]}
+				{isSigningIn ? 'Signing in' : 'Continue with Google'}
 			</button>
 			<button className="sign-in-dismiss" type="button" onClick={onDismiss}>
 				Not now
@@ -173,15 +124,18 @@ function SignInDialog({ reason, onDismiss }: { reason: SignInReason; onDismiss: 
 	);
 }
 
-export function SignInPromptProvider({ children }: { children: ReactNode }) {
-	const { user } = useAuth();
-	const navigate = useNavigate();
-	const [request, setRequest] = useState<SignInRequest | null>(null);
+interface SignInPromptProviderProps {
+	children: ReactNode;
+	googleReturn: GoogleReturn | null;
+}
 
-	useEffect(() => {
-		// Fetched early so it is ready by the time someone signs in. The dialog reports failures.
-		if (getGoogleClientId()) loadGoogle().catch(() => {});
-	}, []);
+export function SignInPromptProvider({ children, googleReturn }: SignInPromptProviderProps) {
+	const { user, clearSignInError } = useAuth();
+	const navigate = useNavigate();
+	const [request, setRequest] = useState<SignInRequest | null>(
+		googleReturn && { reason: googleReturn.reason }
+	);
+	const searchDraft = useRef<SearchDraft | null>(null);
 
 	const askToSignIn = useCallback((reason: SignInReason, onDismiss?: () => void) => {
 		setRequest({ reason, onDismiss });
@@ -200,7 +154,7 @@ export function SignInPromptProvider({ children }: { children: ReactNode }) {
 	}, [user, request, navigate]);
 
 	const value = useMemo(
-		() => ({ askToSignIn, isAsking: request !== null }),
+		() => ({ askToSignIn, isAsking: request !== null, searchDraft }),
 		[askToSignIn, request]
 	);
 
@@ -210,7 +164,9 @@ export function SignInPromptProvider({ children }: { children: ReactNode }) {
 			{request && !user && (
 				<SignInDialog
 					reason={request.reason}
+					searchDraft={searchDraft}
 					onDismiss={() => {
+						clearSignInError();
 						setRequest(null);
 						request.onDismiss?.();
 					}}

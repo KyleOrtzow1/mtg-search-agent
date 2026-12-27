@@ -1,6 +1,7 @@
 import base64
 import time
 from collections.abc import Callable
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -14,6 +15,7 @@ from jose import jwt
 CLIENT_ID = "test-client-id.apps.googleusercontent.com"
 ISSUER = "https://accounts.google.com"
 KID = "test-kid"
+REDIRECT_URI = "https://cards.example.com/signed-in"
 
 
 def _b64u_int(n: int) -> str:
@@ -95,13 +97,16 @@ async def test_happy_path_returns_user_info() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "oauth2.googleapis.com":
+            assert parse_qs(request.content.decode())["redirect_uri"] == [REDIRECT_URI]
             return httpx.Response(200, json={"id_token": id_token})
         if request.url.host == "www.googleapis.com":
             return httpx.Response(200, json=jwks)
         return httpx.Response(404)
 
     async with _make_client(handler) as client:
-        info = await get_google_user_info("fake-code", _settings(), http_client=client)
+        info = await get_google_user_info(
+            "fake-code", REDIRECT_URI, _settings(), http_client=client
+        )
 
     assert info.sub == "google-sub-12345"
     assert info.email == "alice@example.com"
@@ -119,7 +124,7 @@ async def test_bad_id_token_rejected() -> None:
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
-            await get_google_user_info("fake-code", _settings(), http_client=client)
+            await get_google_user_info("fake-code", REDIRECT_URI, _settings(), http_client=client)
     assert exc.value.status_code == 401
 
 
@@ -134,7 +139,7 @@ async def test_audience_mismatch_rejected() -> None:
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
-            await get_google_user_info("fake-code", _settings(), http_client=client)
+            await get_google_user_info("fake-code", REDIRECT_URI, _settings(), http_client=client)
     assert exc.value.status_code == 401
 
 
@@ -149,7 +154,7 @@ async def test_bad_issuer_rejected() -> None:
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
-            await get_google_user_info("fake-code", _settings(), http_client=client)
+            await get_google_user_info("fake-code", REDIRECT_URI, _settings(), http_client=client)
     assert exc.value.status_code == 401
 
 
@@ -161,7 +166,7 @@ async def test_google_rejects_code() -> None:
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
-            await get_google_user_info("bad-code", _settings(), http_client=client)
+            await get_google_user_info("bad-code", REDIRECT_URI, _settings(), http_client=client)
     assert exc.value.status_code == 401
 
 
@@ -173,7 +178,7 @@ async def test_missing_id_token_rejected() -> None:
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
-            await get_google_user_info("fake-code", _settings(), http_client=client)
+            await get_google_user_info("fake-code", REDIRECT_URI, _settings(), http_client=client)
     assert exc.value.status_code == 401
 
 
@@ -188,7 +193,7 @@ async def test_unverified_email_rejected() -> None:
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
-            await get_google_user_info("fake-code", _settings(), http_client=client)
+            await get_google_user_info("fake-code", REDIRECT_URI, _settings(), http_client=client)
     assert exc.value.status_code == 401
 
 
@@ -203,5 +208,5 @@ async def test_missing_email_verified_claim_rejected() -> None:
 
     async with _make_client(handler) as client:
         with pytest.raises(HTTPException) as exc:
-            await get_google_user_info("fake-code", _settings(), http_client=client)
+            await get_google_user_info("fake-code", REDIRECT_URI, _settings(), http_client=client)
     assert exc.value.status_code == 401

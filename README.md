@@ -72,7 +72,8 @@ backend runs without root on a read-only disk, and the database can't be reached
    `GOOGLE_CLIENT_SECRET`, `SITE_DOMAIN` (such as `cards.example.com`), `CONTACT_EMAIL` (shown
    on the privacy page) and `OPEN_SIGNUP` or `BETA_WHITELIST_EMAILS`. Use new secrets, not the ones from development, and a separate
    OpenRouter key so testing doesn't use up the site's credit. Run `chmod 600` on the file.
-2. In the Google console, add `https://<SITE_DOMAIN>` to the OAuth client's allowed origins.
+2. In the Google console, add `https://<SITE_DOMAIN>/signed-in` to the OAuth client's authorized redirect
+   URIs. For development, add `http://localhost:3000/signed-in` to the client you use there.
 3. Create a Cloudflare Tunnel whose public hostname points at `http://web:80`, and set
    `TUNNEL_TOKEN` to its token. The tunnel connects outward, so no router port is opened.
 4. Run `just prod-up-tunnel`. The images are built on the machine itself, so this also works

@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict
 
 class GoogleCallbackRequest(BaseModel):
     code: str
+    # Where Google sent the visitor back to. Google checks it against the console's list.
+    redirect_uri: str
 
 
 class UserOut(BaseModel):
