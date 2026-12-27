@@ -1,9 +1,13 @@
 """Tests for our own copy of the cards: reading, ranking, storing and refreshing."""
 
+import asyncio
 import base64
+import gc
 import gzip
 import hashlib
 import json
+import time
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +16,9 @@ import numpy as np
 import pytest
 from app.cards.files import CardRecord, TagRecord, parse_card, read_card_file, read_tag_file
 from app.cards.index import Angle, CardIndex, pick_cards, tokenize
+from app.cards.saved import SavedCards
 from app.cards.store import CardStore, CardsUnavailableError
+from app.cards.update import CardUpdateError, update_in_own_process, update_saved_cards
 from app.config import Settings
 from app.schemas.card import Card, CardFace
 from app.schemas.filters import CardType, Color, FilterState, Format
@@ -281,7 +287,11 @@ class FakeScryfall:
         return httpx.Response(200, json={"data": [_embedding(i, t) for i, t in enumerate(texts)]})
 
     def store(self, settings: Settings) -> CardStore:
-        return CardStore(httpx.AsyncClient(transport=httpx.MockTransport(self)), settings)
+        async def update(settings: Settings, retry_vectors: bool) -> bool:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(self)) as http:
+                return await update_saved_cards(http, settings, retry_vectors)
+
+        return CardStore(settings, update)
 
 
 def _embedding(index: int, text: str) -> dict[str, object]:
@@ -367,7 +377,60 @@ async def test_damaged_vector_file_is_rebuilt(tmp_path: Path) -> None:
 
     restarted = source.store(settings)
     await restarted.load_saved()
+    assert (await restarted.get()).vectors is None
+    assert await restarted.refresh()
     assert (await restarted.get()).vectors is not None
+    assert source.downloads == 2
+
+
+async def test_unreadable_saved_cards_are_downloaded_again(tmp_path: Path) -> None:
+    source = FakeScryfall()
+    settings = _settings(tmp_path)
+    await source.store(settings).refresh()
+    (tmp_path / "cards.jsonl.gz").write_bytes(b"not a gzip file")
+
+    restarted = source.store(settings)
+    with pytest.raises(gzip.BadGzipFile):
+        await restarted.load_saved()
+    assert await restarted.refresh()
+    assert len(await restarted.get()) == 2
+
+
+async def test_new_cards_replace_the_old_ones_without_holding_both(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = FakeScryfall()
+    store = source.store(_settings(tmp_path, card_data_wait_seconds=5))
+    await store.refresh()
+    old = weakref.ref(await store.get())
+    load_index = SavedCards.load_index
+    old_was_gone: list[bool] = []
+
+    def load(saved: SavedCards) -> CardIndex:
+        gc.collect()
+        old_was_gone.append(old() is None)
+        time.sleep(0.05)  # Long enough for the search below to arrive
+        return load_index(saved)
+
+    monkeypatch.setattr(SavedCards, "load_index", load)
+    source.version = "2"
+    source.cards.append(_raw_card("Ponder"))
+    refresh = asyncio.create_task(store.refresh())
+    async with asyncio.timeout(5):
+        while not old_was_gone:
+            await asyncio.sleep(0.001)
+
+    assert len(await store.get()) == 3  # A search that arrives during the swap waits for it
+    assert await refresh
+    assert old_was_gone == [True]
+
+
+async def test_update_process_reports_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")  # Nothing answers here
+    with pytest.raises(CardUpdateError):
+        await update_in_own_process(_settings(tmp_path), retry_vectors=False)
 
 
 # --- Parsing one card ---
