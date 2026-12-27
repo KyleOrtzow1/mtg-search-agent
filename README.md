@@ -91,6 +91,37 @@ sudo install -m 644 deploy/mtg-firewall.service /etc/systemd/system/
 sudo systemctl enable --now mtg-firewall
 ```
 
+### Updating automatically
+
+`dev` is where work is collected and `main` is what the public site runs. To release, open a pull
+request from `dev` to `main` and merge it with **Create a merge commit**. (Squashing would make
+the two branches drift apart.)
+
+The machine hosting the site checks `main` every two minutes and updates itself, so GitHub needs
+no access to it. A commit that doesn't build leaves the running site alone, but one that builds
+and then doesn't start takes the site down until a fix is merged. It never goes back to the old
+version by itself, because old code can't start once the database has been migrated. A failed
+update is tried three times, then waits for a new commit.
+
+Do this once `main` holds the version you want live. Edit `User` and `WorkingDirectory` in the
+service first if yours differ. It always starts the Cloudflare Tunnel too.
+
+```bash
+git fetch origin main:main
+git switch main
+bash scripts/deploy.sh
+sudo install -m 644 deploy/mtg-deploy.service deploy/mtg-deploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mtg-deploy.timer
+```
+
+- See what it did: `journalctl -u mtg-deploy`
+- Pause it: `sudo systemctl stop mtg-deploy.timer`
+- Rebuild after editing the env file: `bash scripts/deploy.sh --force`
+
+Changes to the files in `deploy/` are not picked up; install those again by hand. An update that
+changes the backend restarts it, which stops any searches running at that moment.
+
 ### Visitor counts
 
 If the site is behind Cloudflare, its free Web Analytics shows page views, visits, countries and
