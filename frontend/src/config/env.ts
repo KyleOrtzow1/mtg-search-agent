@@ -23,6 +23,11 @@ export function getGoogleClientId(): string | null {
 	return value && value.trim() !== '' ? value : null;
 }
 
+/** Shown on the privacy page. */
+export function getContactEmail(): string | null {
+	return read('VITE_CONTACT_EMAIL')?.trim() || null;
+}
+
 // Fail-fast guard for production builds. Tests and dev builds (where
 // import.meta.env.PROD is false) skip this check and fall back to localhost
 // defaults so that local development continues to work without configuration.

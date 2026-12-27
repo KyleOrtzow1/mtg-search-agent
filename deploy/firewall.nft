@@ -1,0 +1,39 @@
+#!/usr/sbin/nft -f
+# Keeps the public site's containers away from the machine they run on and from the home
+# network, so breaking into the site doesn't give access to anything else. They can still reach
+# the internet. The names are the bridges set in docker-compose.prod.yml.
+#
+# This only adds rules, so it leaves Docker's and Tailscale's own alone.
+
+table inet mtg_firewall
+delete table inet mtg_firewall
+
+table inet mtg_firewall {
+    set not_the_internet {
+        type ipv4_addr
+        flags interval
+        elements = {
+            0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+            172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3
+        }
+    }
+
+    # From a container to anywhere but this machine
+    chain forward {
+        type filter hook forward priority filter - 10; policy accept;
+        iifname != { "mtg-web", "mtg-db" } accept
+        ct state established,related accept
+        iifname "mtg-web" oifname "mtg-web" accept
+        iifname "mtg-db" oifname "mtg-db" accept
+        ip daddr @not_the_internet drop
+        meta nfproto ipv6 drop
+    }
+
+    # From a container to this machine
+    chain input {
+        type filter hook input priority filter - 10; policy accept;
+        iifname != { "mtg-web", "mtg-db" } accept
+        ct state established,related accept
+        drop
+    }
+}

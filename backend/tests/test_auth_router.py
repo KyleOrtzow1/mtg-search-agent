@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterator
 
 import httpx
 import pytest
+from app.admin import set_banned
 from app.auth.google import GoogleUserInfo
 from app.config import Settings, get_settings
 from app.main import app
@@ -26,6 +27,7 @@ _COMMON_WHITELIST = [
 
 def _settings_with_whitelist(*emails: str, auth_cookie_secure: bool = True) -> Settings:
     return Settings(  # pyright: ignore[reportCallIssue]
+        open_signup=False,
         beta_whitelist_emails=",".join(emails),
         auth_cookie_secure=auth_cookie_secure,
     )
@@ -400,3 +402,64 @@ async def test_callback_empty_whitelist_blocks_all(
     app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist()
     resp = await client.post("/api/auth/google/callback", json={"code": "fake"})
     assert resp.status_code == 403
+
+
+# --- who may stay signed in ---
+
+
+async def _refresh(client: AsyncClient) -> int:
+    return (await client.post("/api/auth/refresh")).status_code
+
+
+async def _get_me(client: AsyncClient, token: str) -> int:
+    resp = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    return resp.status_code
+
+
+async def test_open_signup_lets_anyone_in(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    app.dependency_overrides[get_settings] = lambda: Settings(  # pyright: ignore[reportCallIssue]
+        open_signup=True, beta_whitelist_emails=""
+    )
+    await _login(client, override_google_user_info, email="stranger@example.com")
+
+
+async def test_removed_from_invite_list_ends_the_session(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+) -> None:
+    client.base_url = "https://test"  # The refresh cookie is only sent over HTTPS
+    body = await _login(client, override_google_user_info)
+    app.dependency_overrides[get_settings] = lambda: _settings_with_whitelist()
+
+    assert await _get_me(client, body["access_token"]) == 403
+    assert await _refresh(client) == 403
+
+
+async def test_banned_user_is_shut_out_until_unbanned(
+    client: AsyncClient,
+    override_google_user_info: Callable[[GoogleUserInfo], None],
+    db_session: AsyncSession,
+) -> None:
+    client.base_url = "https://test"
+    app.dependency_overrides[get_settings] = lambda: Settings(  # pyright: ignore[reportCallIssue]
+        open_signup=True
+    )
+    body = await _login(client, override_google_user_info)
+
+    assert await set_banned(db_session, "ALICE@example.com", True) == 1
+    assert await _get_me(client, body["access_token"]) == 403
+    assert await _refresh(client) == 403
+    login = await client.post("/api/auth/google/callback", json={"code": "fake"})
+    assert login.status_code == 403
+    assert "blocked" in login.json()["detail"]
+
+    assert await set_banned(db_session, "alice@example.com", False) == 1
+    assert await _get_me(client, body["access_token"]) == 200
+    assert await _refresh(client) == 200
+
+
+async def test_banning_an_unknown_email_reports_nobody(db_session: AsyncSession) -> None:
+    assert await set_banned(db_session, "nobody@example.com", True) == 0

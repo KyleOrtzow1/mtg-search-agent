@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep the MTG search site's containers off this machine and the home network
+Before=docker.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/mtg-firewall.nft
+ExecStop=/usr/sbin/nft delete table inet mtg_firewall
+
+[Install]
+WantedBy=multi-user.target

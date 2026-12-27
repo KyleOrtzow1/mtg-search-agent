@@ -1,8 +1,9 @@
+import json
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -27,11 +28,14 @@ class Settings(BaseSettings):
     db_pool_recycle: int = 1800
 
     # CORS
-    cors_allow_origins: list[str] = ["http://localhost:3000"]
+    # NoDecode, because otherwise pydantic-settings only accepts JSON from the environment.
+    cors_allow_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
     def _parse_cors_origins(cls, v: object) -> list[str]:
+        if isinstance(v, str) and v.strip().startswith("["):
+            v = json.loads(v)
         if isinstance(v, str):
             return [o.strip() for o in v.split(",") if o.strip()]
         if isinstance(v, list):
@@ -42,8 +46,14 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
-    # Closed-beta email whitelist (comma-separated in env, empty = block all)
+    # Let anyone with a Google account in. Otherwise only the emails below, separated by commas,
+    # and none at all if it is empty.
+    open_signup: bool = False
     beta_whitelist_emails: str = ""
+
+    @property
+    def invited_emails(self) -> set[str]:
+        return {e.strip() for e in self.beta_whitelist_emails.lower().split(",") if e.strip()}
 
     # JWT
     jwt_secret: str
@@ -124,6 +134,18 @@ class Settings(BaseSettings):
     search_max_angles_per_focus: int = Field(default=3, ge=1)
 
     search_query_max_length: int = Field(default=500, ge=1)
+
+    # Spending limits; see app/search/limits.py. A day is the last 24 hours.
+    searches_per_user_per_day: int = Field(default=20, ge=1)
+    site_daily_budget_usd: float = Field(default=5.0, gt=0)
+    max_running_searches: int = Field(default=3, ge=1)
+    # Stop a search that takes this long. A typical one takes about 15 seconds.
+    search_max_seconds: float = Field(default=300.0, gt=0)
+    # What to assume a search costs until it finishes. A typical one costs about $0.02.
+    search_cost_reserve_usd: float = Field(default=0.05, ge=0)
+
+    # How long a new connection may wait before it asks for a search
+    ws_start_timeout_seconds: float = Field(default=15.0, gt=0)
 
     @model_validator(mode="after")
     def _enforce_production_requirements(self) -> "Settings":

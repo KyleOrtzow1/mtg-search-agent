@@ -16,6 +16,7 @@ a savepoint (not the outer transaction), and a new savepoint is opened automatic
 import os
 
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-thirty-two-bytes!!")
+os.environ["OPEN_SIGNUP"] = "true"  # Tests of the invite list turn this off
 
 from collections.abc import AsyncGenerator, Callable, Iterator
 from typing import Any

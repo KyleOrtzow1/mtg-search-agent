@@ -50,22 +50,25 @@ describe('signing in', () => {
 	});
 
 	it.each([
-		[403, 'isn’t on the invite list yet'],
-		[500, 'Sign-in failed'],
-	])('explains a %s from the server and lets the visitor retry', async (status, message) => {
-		installGoogle();
-		renderApp(
-			'/',
-			fakeApi({
-				routes: { 'POST /api/auth/google/callback': () => json({ detail: 'No' }, status) },
-			})
-		);
-		const user = userEvent.setup();
-		await user.click(await screen.findByRole('button', { name: 'Sign in' }));
-		await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
-		expect(await screen.findByRole('alert')).toHaveTextContent(message);
-		expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
-	});
+		[403, 'This account has been blocked.', 'This account has been blocked.'],
+		[500, 'No', 'Sign-in failed'],
+	])(
+		'explains a %s from the server and lets the visitor retry',
+		async (status, detail, message) => {
+			installGoogle();
+			renderApp(
+				'/',
+				fakeApi({
+					routes: { 'POST /api/auth/google/callback': () => json({ detail }, status) },
+				})
+			);
+			const user = userEvent.setup();
+			await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+			await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+			expect(await screen.findByRole('alert')).toHaveTextContent(message);
+			expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+		}
+	);
 });
 
 describe('settings', () => {
@@ -89,11 +92,73 @@ describe('settings', () => {
 		);
 	});
 
+	it('deletes the account only after a second click', async () => {
+		const { api } = renderApp(
+			'/settings',
+			fakeApi({
+				signedIn: true,
+				routes: { 'DELETE /api/auth/me': () => new Response(null, { status: 204 }) },
+			})
+		);
+		const wasAskedToDelete = () =>
+			api.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE');
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Delete account' }));
+		await user.click(screen.getByRole('button', { name: 'Keep my account' }));
+		await user.click(screen.getByRole('button', { name: 'Delete account' }));
+		expect(wasAskedToDelete()).toBe(false);
+
+		await user.click(screen.getByRole('button', { name: 'Yes, delete everything' }));
+		expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+		expect(wasAskedToDelete()).toBe(true);
+		expect(window.location.pathname).toBe('/');
+	});
+
+	it.each([
+		[409, 'You have a search running.', 'You have a search running.'],
+		[500, 'No', 'Your account was not deleted.'],
+	])('stays signed in when deleting fails with a %s', async (status, detail, message) => {
+		renderApp(
+			'/settings',
+			fakeApi({
+				signedIn: true,
+				routes: { 'DELETE /api/auth/me': () => json({ detail }, status) },
+			})
+		);
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Delete account' }));
+		await user.click(screen.getByRole('button', { name: 'Yes, delete everything' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent(message);
+		expect(screen.getByRole('button', { name: 'Yes, delete everything' })).toBeEnabled();
+		expect(screen.getByText('Test Player')).toBeInTheDocument();
+	});
+
 	it('says when usage does not load', async () => {
 		renderApp(
 			'/settings',
 			fakeApi({ signedIn: true, routes: { 'GET /api/usage/summary': () => json({}, 500) } })
 		);
 		expect(await screen.findByRole('alert')).toHaveTextContent('Your usage did not load.');
+	});
+});
+
+describe('privacy page', () => {
+	it('opens from the landing page without signing in, and says who to write to', async () => {
+		vi.stubEnv('VITE_CONTACT_EMAIL', 'privacy@example.com');
+		renderApp('/');
+		await userEvent.setup().click(await screen.findByRole('link', { name: 'Privacy' }));
+		expect(screen.getByRole('heading', { name: 'Privacy' })).toBeInTheDocument();
+		expect(window.location.pathname).toBe('/privacy');
+		expect(screen.getByRole('link', { name: 'privacy@example.com' })).toHaveAttribute(
+			'href',
+			'mailto:privacy@example.com'
+		);
+	});
+
+	it('points to GitHub when no address is set', async () => {
+		vi.stubEnv('VITE_CONTACT_EMAIL', '');
+		renderApp('/privacy');
+		expect(screen.getByRole('link', { name: 'GitHub' })).toBeInTheDocument();
+		expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
 	});
 });

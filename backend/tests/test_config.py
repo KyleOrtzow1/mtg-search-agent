@@ -40,6 +40,20 @@ class TestCorsOriginParsing:
         s = Settings(cors_allow_origins="https://app.example.com", jwt_secret=_VALID_JWT)  # type: ignore[call-arg]
         assert s.cors_allow_origins == ["https://app.example.com"]
 
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "https://a.example.com, https://b.example.com",
+            '["https://a.example.com", "https://b.example.com"]',
+        ],
+    )
+    def test_environment_variable_can_be_commas_or_json(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("CORS_ALLOW_ORIGINS", value)
+        s = Settings(jwt_secret=_VALID_JWT)
+        assert s.cors_allow_origins == ["https://a.example.com", "https://b.example.com"]
+
     def test_empty_string_produces_empty_list(self) -> None:
         s = Settings(cors_allow_origins="", jwt_secret=_VALID_JWT)  # type: ignore[call-arg]
         assert s.cors_allow_origins == []

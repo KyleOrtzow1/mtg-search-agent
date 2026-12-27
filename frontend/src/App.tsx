@@ -5,6 +5,7 @@ import AppShell, { SearchLayout } from './components/AppShell';
 import HistoryPage from './pages/HistoryPage';
 import LandingPage from './pages/LandingPage';
 import PastSearchPage from './pages/PastSearchPage';
+import PrivacyPage from './pages/PrivacyPage';
 import SearchPage from './pages/SearchPage';
 import SettingsPage from './pages/SettingsPage';
 import { SearchProvider, useSearchContext } from './search/SearchProvider';
@@ -53,6 +54,7 @@ export default function App() {
 						<Routes>
 							<Route element={<AppShell />}>
 								<Route index element={<Entry />} />
+								<Route path="privacy" element={<PrivacyPage />} />
 								<Route element={<SearchLayout />}>
 									<Route path="search" element={<SearchPage />} />
 								</Route>

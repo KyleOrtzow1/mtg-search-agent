@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
@@ -12,12 +12,12 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.access import access_refusal
 from app.auth.jwt import InvalidTokenError, decode_refresh_token, hash_token_id
 from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import Settings, get_settings
 from app.dependencies import get_db
 from app.models import RefreshToken, User
-from app.schemas.card import CardResult
 from app.schemas.websocket import (
     CancelMessage,
     ClientMessage,
@@ -26,6 +26,7 @@ from app.schemas.websocket import (
     ServerMessage,
     StartSearchMessage,
 )
+from app.search.limits import SITE_BUSY, search_refusal
 from app.search.orchestrator import SearchOrchestrator
 
 logger = logging.getLogger(__name__)
@@ -34,15 +35,21 @@ router = APIRouter(prefix="/ws", tags=["ws"])
 
 _CLOSE_UNAUTHORIZED = 4401
 _CLOSE_FORBIDDEN = 4403
+_CLOSE_TIMEOUT = 4408
+
+# How long to wait for a browser that has stopped reading
+_SEND_TIMEOUT_SECONDS = 10.0
+
+_SEARCH_FAILED = "Search failed due to an internal error. Please try again."
 
 _client_message_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
 
 @dataclass
 class ActiveSearchEntry:
-    task: "asyncio.Task[list[CardResult]]"
-    cancel_event: asyncio.Event
     query: str
+    cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
+    finished: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +93,7 @@ async def _authenticate(
         return None
 
     user = await db.scalar(select(User).where(User.id == claims.user_id))
-    if user is None:
+    if user is None or access_refusal(user.email, user, settings):
         await websocket.close(code=_CLOSE_UNAUTHORIZED)
         return None
     return user
@@ -97,15 +104,6 @@ def _parse_client_message(raw: str) -> ClientMessage | None:
         return _client_message_adapter.validate_json(raw)
     except (ValidationError, ValueError):
         return None
-
-
-def _query_length_error(query: str, max_length: int) -> ErrorMessage | None:
-    if len(query) <= max_length:
-        return None
-    return ErrorMessage(
-        message=f"search query must be {max_length} characters or fewer",
-        recoverable=False,
-    )
 
 
 async def _listen_for_messages(
@@ -139,6 +137,32 @@ async def _listen_for_messages(
         raise
 
 
+async def _join_running_search(
+    websocket: WebSocket, running: ActiveSearchEntry, *, emit: "Emitter"
+) -> None:
+    """Let another connection of the same user cancel their search, until it ends."""
+    await emit(SearchInProgressMessage(query=running.query))
+    waits = [
+        asyncio.create_task(_listen_for_messages(websocket, running.cancel_event, emit=emit)),
+        asyncio.create_task(running.finished.wait()),
+    ]
+    try:
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in waits:
+            task.cancel()
+
+
+async def _refuse(message: str, *, emit: "Emitter", websocket: WebSocket) -> None:
+    await emit(ErrorMessage(message=message, recoverable=False))
+    await _close(websocket)
+
+
+async def _close(websocket: WebSocket, code: int = 1000) -> None:
+    with suppress(WebSocketDisconnect, RuntimeError):
+        await websocket.close(code=code)
+
+
 # ---------------------------------------------------------------------------
 # Endpoint
 # ---------------------------------------------------------------------------
@@ -158,6 +182,9 @@ async def search_ws(
 
     try:
         user = await _authenticate(websocket, db, settings)
+        # Hand the database connection back. This socket may now wait on the browser, and a few
+        # idle sockets would otherwise hold every connection the site has.
+        await db.commit()
     except Exception:
         logger.exception("WS unexpected error during authentication")
         return
@@ -166,78 +193,91 @@ async def search_ws(
 
     registry: dict[UUID, ActiveSearchEntry] = websocket.app.state.active_searches
 
-    async def emit(msg: ServerMessage) -> None:
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.send_text(msg.model_dump_json())
+    is_reachable = True
 
-    # ------------------------------------------------------------------
-    # Branch A: reconnect while a search is already live for this user
-    # ------------------------------------------------------------------
-    # Single-process, single-worker assumption: the async gap between _authenticate (which
-    # yields to the event loop for the DB lookup) and this registry.get() is non-zero but
-    # negligible. Two simultaneous connections for the same user could both pass this check
-    # before either writes back, orphaning an orchestrator task. A multi-worker deployment
-    # would need a distributed lock here.
-    existing = registry.get(user.id)
-    if existing is not None:
-        await emit(SearchInProgressMessage(query=existing.query))
-        await _listen_for_messages(websocket, existing.cancel_event, emit=emit)
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.close()
+    async def emit(msg: ServerMessage) -> None:
+        # Searches wait for their messages to be sent, so a browser that never reads them would
+        # keep its search, and the site's limited search slots, busy forever.
+        nonlocal is_reachable
+        if not is_reachable:
+            return
+        try:
+            async with asyncio.timeout(_SEND_TIMEOUT_SECONDS):
+                await websocket.send_text(msg.model_dump_json())
+        except (WebSocketDisconnect, RuntimeError, TimeoutError):
+            is_reachable = False
+
+    if running := registry.get(user.id):
+        await _join_running_search(websocket, running, emit=emit)
+        await _close(websocket)
         return
 
-    # ------------------------------------------------------------------
-    # Branch B: new connection — wait for start_search
-    # ------------------------------------------------------------------
     try:
-        raw = await websocket.receive_text()
+        async with asyncio.timeout(settings.ws_start_timeout_seconds):
+            raw = await websocket.receive_text()
     except WebSocketDisconnect:
+        return
+    except TimeoutError:
+        await _close(websocket, _CLOSE_TIMEOUT)
         return
 
     msg = _parse_client_message(raw)
     if not isinstance(msg, StartSearchMessage):
         msg_type = getattr(msg, "type", None)
         logger.warning("WS unexpected first message type=%s for user=%s", msg_type, user.id)
-        await emit(ErrorMessage(message="expected start_search", recoverable=False))
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.close()
+        await _refuse("expected start_search", emit=emit, websocket=websocket)
         return
 
-    if query_error := _query_length_error(msg.query, settings.search_query_max_length):
-        await emit(query_error)
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.close()
+    if len(msg.query) > settings.search_query_max_length:
+        await _refuse(
+            f"search query must be {settings.search_query_max_length} characters or fewer",
+            emit=emit,
+            websocket=websocket,
+        )
         return
 
-    cancel_event = asyncio.Event()
-    orchestrator = SearchOrchestrator(
-        card_store=websocket.app.state.card_store,
-        http_client=websocket.app.state.http,
-        db=db,
-        user_id=user.id,
-        cancel_event=cancel_event,
-        event_callback=emit,
-        settings=settings,
+    # Look again, because another connection may have started a search while this one waited.
+    # Nothing may be awaited between here and adding the entry, or two could both start.
+    if running := registry.get(user.id):
+        await _join_running_search(websocket, running, emit=emit)
+        await _close(websocket)
+        return
+    if len(registry) >= settings.max_running_searches:
+        await _refuse(SITE_BUSY, emit=emit, websocket=websocket)
+        return
+    entry = registry[user.id] = ActiveSearchEntry(query=msg.query)
+    deadline = asyncio.get_running_loop().call_later(
+        settings.search_max_seconds, entry.cancel_event.set
     )
 
-    orch_task: asyncio.Task[list[CardResult]] = asyncio.create_task(
-        orchestrator.run(msg.query, msg.filters)
-    )
-    registry[user.id] = ActiveSearchEntry(
-        task=orch_task,
-        cancel_event=cancel_event,
-        query=msg.query,
-    )
-
-    listen_task = asyncio.create_task(_listen_for_messages(websocket, cancel_event, emit=emit))
+    listen_task: asyncio.Task[None] | None = None
     try:
-        await orch_task  # always drain to completion (even after disconnect)
+        if refusal := await search_refusal(db, user, list(registry), settings):
+            await emit(ErrorMessage(message=refusal, recoverable=False))
+            return
+        orchestrator = SearchOrchestrator(
+            card_store=websocket.app.state.card_store,
+            http_client=websocket.app.state.http,
+            db=db,
+            user_id=user.id,
+            cancel_event=entry.cancel_event,
+            event_callback=emit,
+            settings=settings,
+        )
+        listen_task = asyncio.create_task(
+            _listen_for_messages(websocket, entry.cancel_event, emit=emit)
+        )
+        # Runs to the end even if the browser disconnects, so the search is in their history.
+        await orchestrator.run(msg.query, msg.filters)
     except Exception:
-        logger.exception("Unexpected exception escaping SearchOrchestrator for user %s", user.id)
+        logger.exception("Could not run a search for user %s", user.id)
+        await emit(ErrorMessage(message=_SEARCH_FAILED, recoverable=False))
     finally:
-        listen_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await listen_task
+        deadline.cancel()
         registry.pop(user.id, None)
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.close()
+        entry.finished.set()
+        if listen_task is not None:
+            listen_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await listen_task
+        await _close(websocket)

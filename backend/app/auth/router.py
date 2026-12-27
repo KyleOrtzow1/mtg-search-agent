@@ -2,9 +2,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.access import access_refusal
 from app.auth.jwt import (
     InvalidTokenError,
     create_access_token,
@@ -26,6 +27,7 @@ from app.schemas.auth import (
     GoogleCallbackResponse,
     UserOut,
 )
+from app.search.limits import keep_usage_of_deleted_account
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -41,6 +43,17 @@ def _refresh_cookie_samesite(settings: Settings) -> Literal["lax", "none"]:
     # is already marked Secure (production). Local dev keeps Lax because the
     # frontend and backend share the same site (localhost).
     return "none" if settings.auth_cookie_secure else "lax"
+
+
+def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
+    for path in (_REFRESH_COOKIE_PATH, _LEGACY_REFRESH_COOKIE_PATH):
+        response.delete_cookie(
+            key=REFRESH_COOKIE_NAME,
+            httponly=True,
+            secure=settings.auth_cookie_secure,
+            samesite=_refresh_cookie_samesite(settings),
+            path=path,
+        )
 
 
 def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
@@ -73,14 +86,10 @@ async def google_callback(
 ) -> GoogleCallbackResponse:
     info = await fetch_user_info(payload.code, settings)
 
-    whitelist = {e.strip() for e in settings.beta_whitelist_emails.lower().split(",") if e.strip()}
-    if info.email.lower() not in whitelist:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This email address has not been approved for the closed beta.",
-        )
-
     user = await db.scalar(select(User).where(User.google_sub == info.sub))
+    if refusal := access_refusal(info.email, user, settings):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=refusal)
+
     if user is None:
         user = User(
             google_sub=info.sub,
@@ -140,6 +149,8 @@ async def refresh(
     user = await db.scalar(select(User).where(User.id == claims.user_id))
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if refusal := access_refusal(user.email, user, settings):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=refusal)
 
     stored.revoked_at = datetime.now(UTC)
 
@@ -177,17 +188,32 @@ async def logout(
                 await db.flush()
         except InvalidTokenError:
             pass
-    samesite = _refresh_cookie_samesite(settings)
-    for path in (_REFRESH_COOKIE_PATH, _LEGACY_REFRESH_COOKIE_PATH):
-        response.delete_cookie(
-            key=REFRESH_COOKIE_NAME,
-            httponly=True,
-            secure=settings.auth_cookie_secure,
-            samesite=samesite,
-            path=path,
-        )
+    _clear_refresh_cookie(response, settings)
 
 
 @router.get("/me", response_model=UserOut)
 async def me(current_user: Annotated[User, Depends(get_current_user)]) -> UserOut:
     return UserOut.model_validate(current_user)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    request: Request,
+    response: Response,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Delete the account and, through the foreign keys, everything saved under it."""
+    # Saving a search needs this row, so after this none can start. One that already has would
+    # spend money that nothing records.
+    await db.execute(select(User.id).where(User.id == current_user.id).with_for_update())
+    if current_user.id in request.app.state.active_searches:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You have a search running. Stop it or let it finish, then try again.",
+        )
+    await keep_usage_of_deleted_account(db, current_user, settings)
+    await db.execute(delete(User).where(User.id == current_user.id))
+    await db.commit()
+    _clear_refresh_cookie(response, settings)

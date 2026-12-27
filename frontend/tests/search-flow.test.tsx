@@ -491,11 +491,11 @@ describe('the top of the page', () => {
 		socket.emit(...firstRound());
 
 		// A running search is kept.
-		await user.click(screen.getByRole('link', { name: 'Oracle Search' }));
+		await user.click(screen.getByRole('link', { name: 'Spellseek' }));
 		expect(shownNames()).toHaveLength(2);
 
 		socket.emit(...FINISHED);
-		await user.click(screen.getByRole('link', { name: 'Oracle Search' }));
+		await user.click(screen.getByRole('link', { name: 'Spellseek' }));
 		expect(window.location.pathname).toBe('/search');
 		expect(
 			await screen.findByRole('heading', { name: 'Describe the card you want' })
