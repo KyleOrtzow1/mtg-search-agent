@@ -32,10 +32,16 @@ export default function PrivacyPage() {
 						<b>Server logs:</b> the internet address, browser type, page and time of each visit, and
 						details of errors. Old entries are overwritten as new ones arrive.
 					</li>
+					<li>
+						<b>Visit counts:</b> which pages are opened, how fast they load, the site that linked
+						here, and the visitor’s country, browser and type of device. Cloudflare collects these
+						without cookies and shows them as totals. They aren’t linked to your account or your
+						searches.
+					</li>
 				</ul>
 				<p>
-					This is used to run your searches, show you your history, and stop people running up costs
-					or breaking the site. There are no ads or visitor tracking, and nothing is sold.
+					This is used to run your searches, show you your history, see how many people visit, and
+					stop people running up costs or breaking the site. There are no ads, and nothing is sold.
 				</p>
 			</section>
 
@@ -52,7 +58,8 @@ export default function PrivacyPage() {
 						tell that your browser opened it.
 					</li>
 					<li>
-						<b>Cloudflare</b> carries all traffic between your browser and the site.
+						<b>Cloudflare</b> carries all traffic between your browser and the site, and counts
+						visits.
 					</li>
 					<li>
 						<b>Scryfall</b> supplies the card pictures, which your browser loads from it directly.
