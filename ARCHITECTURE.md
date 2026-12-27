@@ -68,7 +68,9 @@ mtg-search-agent/
 │   │   │   └── websocket.py        # WebSocket message types
 │   │   │
 │   │   ├── cards/                  # Our own copy of the cards
-│   │   │   ├── store.py            # Download, save and refresh daily
+│   │   │   ├── store.py            # Hold the cards in memory, refresh daily
+│   │   │   ├── update.py           # Download and embed, in its own process
+│   │   │   ├── saved.py            # The copy on disk
 │   │   │   ├── files.py            # Read Scryfall's bulk files
 │   │   │   ├── index.py            # Rank every card by tags, words and meaning
 │   │   │   └── embeddings.py       # Embedding calls
@@ -174,9 +176,12 @@ The search settings are grouped there by decision model, ranking, writing model,
 
 ### The card copy
 
-`app/cards/store.py` downloads Scryfall's daily `oracle_cards` and `oracle_tags` files, keeps every
-card that one of the supported formats has ever allowed, and builds an index in memory. A check
-runs every `CARD_REFRESH_HOURS`. Embeddings are saved, so only new or reworded cards are paid for.
+`app/cards/update.py` downloads Scryfall's daily `oracle_cards` and `oracle_tags` files and embeds
+new or reworded cards, the only ones that are paid for. `app/cards/store.py` runs it every
+`CARD_REFRESH_HOURS` and builds an index in memory of every card that one of the supported formats
+has ever allowed. The update is a separate process, and the store lets go of the old cards before it
+loads the new ones, because the server would otherwise keep about 200 MB more memory after each
+update. Searches that start during the swap wait about ten seconds for it.
 If embedding fails, searches still work on tags and words, and it tries again later.
 
 ### The search loop

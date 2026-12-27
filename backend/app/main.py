@@ -30,7 +30,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     async with httpx.AsyncClient(timeout=30.0) as http_client:
         app.state.http = http_client
-        app.state.card_store = CardStore(http_client, settings)
+        app.state.card_store = CardStore(settings)
         card_refresh = asyncio.create_task(app.state.card_store.run())
         try:
             yield

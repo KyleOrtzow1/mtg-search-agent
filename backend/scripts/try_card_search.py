@@ -152,7 +152,7 @@ async def main() -> int:
 
     report: dict[str, list[dict[str, object]]] = {}
     async with httpx.AsyncClient(timeout=30.0) as http:
-        store = CardStore(http, settings)
+        store = CardStore(settings)
         start = time.monotonic()
         await store.load_saved()
         await store.refresh()
