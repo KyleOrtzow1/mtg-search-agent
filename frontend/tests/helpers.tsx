@@ -1,6 +1,8 @@
-import { render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import App from '../src/App';
+import { takeGoogleReturn } from '../src/auth/googleRedirect';
 import type {
 	CardResult,
 	FilterState,
@@ -138,17 +140,28 @@ export function fakeApi({ signedIn = false, routes = {} }: FakeApiOptions = {}) 
 export function renderApp(path: string, api = fakeApi()) {
 	vi.stubGlobal('fetch', api);
 	window.history.replaceState({}, '', path);
-	return { api, ...render(<App />) };
+	return { api, ...render(<App googleReturn={takeGoogleReturn()} />) };
 }
 
-/** Makes the Google pop-up answer at once. */
-export function installGoogle() {
+/** Taps "Continue with Google" and gives back the address the browser was sent to. */
+export async function leaveForGoogle(): Promise<URL> {
 	vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client');
-	window.google = {
-		accounts: {
-			oauth2: {
-				initCodeClient: ({ callback }) => ({ requestCode: () => callback({ code: 'code' }) }),
-			},
-		},
-	};
+	const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+	await userEvent
+		.setup()
+		.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+	const [address] = assign.mock.lastCall ?? [];
+	assign.mockRestore();
+	return new URL(String(address));
+}
+
+/** Signs in with Google and comes back with its answer, which opens the site afresh. */
+export async function signInWithGoogle(
+	api: ReturnType<typeof fakeApi>,
+	answer: Record<string, string> = { code: 'code' }
+) {
+	const google = await leaveForGoogle();
+	cleanup();
+	const state = google.searchParams.get('state') ?? '';
+	return renderApp(`/signed-in?${new URLSearchParams({ state, ...answer })}`, api);
 }

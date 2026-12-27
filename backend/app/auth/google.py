@@ -49,6 +49,7 @@ async def _maybe_client(client: httpx.AsyncClient | None):
 
 async def get_google_user_info(
     code: str,
+    redirect_uri: str,
     settings: Settings,
     http_client: httpx.AsyncClient | None = None,
 ) -> GoogleUserInfo:
@@ -61,7 +62,7 @@ async def get_google_user_info(
                     "client_id": settings.google_client_id,
                     "client_secret": settings.google_client_secret,
                     "grant_type": "authorization_code",
-                    "redirect_uri": "postmessage",
+                    "redirect_uri": redirect_uri,
                 },
             )
         except httpx.HTTPError as exc:

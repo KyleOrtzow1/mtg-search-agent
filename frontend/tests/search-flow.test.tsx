@@ -6,12 +6,12 @@ import type { ClientMessage, EvalStats, ServerMessage } from '../src/types/gener
 import {
 	NO_FILTERS,
 	fakeApi,
-	installGoogle,
 	json,
 	makeCard,
 	makeSession,
 	pageOf,
 	renderApp,
+	signInWithGoogle,
 } from './helpers';
 
 vi.mock('../src/api/websocket', () => ({ createSearchWebSocket: vi.fn() }));
@@ -101,22 +101,21 @@ describe('searching', () => {
 	});
 
 	afterEach(() => {
-		Reflect.deleteProperty(window, 'google');
+		sessionStorage.clear();
 		vi.unstubAllEnvs();
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 	});
 
 	it('asks a signed-out visitor to sign in, then runs the search they typed', async () => {
-		installGoogle();
-		renderApp('/');
+		const { api } = renderApp('/');
 		await screen.findByRole('button', { name: 'Sign in' });
-		const user = await searchFromLanding('sacrifice outlets');
+		await searchFromLanding('sacrifice outlets');
 
 		expect(await screen.findByRole('dialog', { name: 'Sign in to search' })).toBeInTheDocument();
 		expect(createSearchWebSocket).not.toHaveBeenCalled();
 
-		await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+		await signInWithGoogle(api);
 
 		await waitFor(() =>
 			expect(socket.send).toHaveBeenCalledWith({
@@ -142,7 +141,6 @@ describe('searching', () => {
 	});
 
 	it('keeps filters chosen before signing in over the saved ones', async () => {
-		installGoogle();
 		const api = fakeApi({
 			routes: { 'GET /api/preferences': () => json({ ...NO_FILTERS, format: 'modern' }) },
 		});
@@ -150,7 +148,7 @@ describe('searching', () => {
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole('button', { name: 'Black' }));
 		await searchFromLanding('outlets');
-		await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+		await signInWithGoogle(api);
 
 		await waitFor(() =>
 			expect(socket.send).toHaveBeenCalledWith({
@@ -393,8 +391,7 @@ describe('landing page', () => {
 
 	it('searches with filters set on the landing page', async () => {
 		const socket = installSocket();
-		installGoogle();
-		renderApp('/');
+		const { api } = renderApp('/');
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole('button', { name: 'Red' }));
 		expect(screen.getByText('2 of these 12 cards fit')).toBeInTheDocument();
@@ -413,7 +410,7 @@ describe('landing page', () => {
 		expect(screen.getByText('A search covers every card in the format')).toBeInTheDocument();
 
 		await searchFromLanding('goats');
-		await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+		await signInWithGoogle(api);
 		await waitFor(() =>
 			expect(socket.send).toHaveBeenCalledWith({
 				type: 'start_search',

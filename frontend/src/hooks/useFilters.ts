@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../api/client';
+import type { SearchDraft } from '../auth/googleRedirect';
 import { NO_FILTERS, normalizeFilters } from '../lib/filters';
 import type { FilterState } from '../types/generated';
 
@@ -10,18 +11,21 @@ const SAVE_DELAY_MS = 500;
  * preferences and edits are saved back. Filters chosen before signing in win
  * over the saved ones, so signing in never changes a search under the user.
  */
-export function useFilters(userId: string | null) {
-	const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
+export function useFilters(userId: string | null, draft: SearchDraft | null) {
+	const [filters, setFilters] = useState<FilterState>(draft?.filters ?? NO_FILTERS);
 	const [loadedFor, setLoadedFor] = useState<string | null>(null);
-	const hasUnsavedEdit = useRef(false);
+	const hasUnsavedEdit = useRef(draft?.hasEditedFilters ?? false);
+	const lastUserId = useRef(userId);
 
 	useEffect(() => {
-		if (!userId) {
+		const hasSignedOut = lastUserId.current !== null && userId === null;
+		lastUserId.current = userId;
+		if (hasSignedOut) {
 			hasUnsavedEdit.current = false;
 			setLoadedFor(null);
 			setFilters(NO_FILTERS);
-			return;
 		}
+		if (!userId) return;
 		let isCancelled = false;
 		apiClient
 			.get<FilterState>('/api/preferences')
@@ -61,5 +65,5 @@ export function useFilters(userId: string | null) {
 		setFilters(normalizeFilters(shown));
 	}, []);
 
-	return { filters, ready, updateFilters, showFilters };
+	return { filters, ready, hasUnsavedEdit, updateFilters, showFilters };
 }

@@ -84,7 +84,7 @@ async def google_callback(
     settings: Annotated[Settings, Depends(get_settings)],
     fetch_user_info: Annotated[GoogleUserInfoFetcher, Depends(get_google_user_info_dep)],
 ) -> GoogleCallbackResponse:
-    info = await fetch_user_info(payload.code, settings)
+    info = await fetch_user_info(payload.code, payload.redirect_uri, settings)
 
     user = await db.scalar(select(User).where(User.google_sub == info.sub))
     if refusal := access_refusal(info.email, user, settings):
