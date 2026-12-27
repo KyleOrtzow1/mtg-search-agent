@@ -1,0 +1,12 @@
+[Unit]
+Description=Update the MTG search site to the newest commit on main
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# Change these two if the site is hosted by another user or from another folder.
+User=pi
+WorkingDirectory=/home/pi/mtg-search-agent
+ExecStart=/usr/bin/bash scripts/deploy.sh
+TimeoutStartSec=30min
