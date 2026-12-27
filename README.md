@@ -91,6 +91,13 @@ sudo install -m 644 deploy/mtg-firewall.service /etc/systemd/system/
 sudo systemctl enable --now mtg-firewall
 ```
 
+### Visitor counts
+
+If the site is behind Cloudflare, its free Web Analytics shows page views, visits, countries and
+which sites link to yours, without cookies. Turn it on in Cloudflare; nginx already allows its
+script. Ad blockers often stop it, so real numbers are somewhat higher. The privacy page says
+visits are counted, so change that if you leave it off.
+
 ### Spending limits and blocking people
 
 Every search is paid for with your OpenRouter key. A typical one costs about $0.02. A new
