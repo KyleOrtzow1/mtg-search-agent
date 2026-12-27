@@ -126,7 +126,7 @@ def override_google_user_info() -> Iterator[Callable[[GoogleUserInfo], None]]:
     _reset_jwks_cache()
 
     def _set(info: GoogleUserInfo) -> None:
-        async def _fetcher(code: str, settings: Any) -> GoogleUserInfo:
+        async def _fetcher(code: str, redirect_uri: str, settings: Any) -> GoogleUserInfo:
             return info
 
         def _provider() -> Any:

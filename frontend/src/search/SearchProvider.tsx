@@ -2,6 +2,7 @@ import { type ReactNode, createContext, useCallback, useContext, useEffect, useS
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { useSignInPrompt } from '../auth/SignInPrompt';
+import type { SearchDraft } from '../auth/googleRedirect';
 import { useFilters } from '../hooks/useFilters';
 import { useSearch } from '../hooks/useSearch';
 import type { FilterState, SearchSessionSummary } from '../types/generated';
@@ -15,18 +16,32 @@ interface RequestedSearch {
 	filters?: FilterState;
 }
 
-function useSearchControls() {
+function useSearchControls(draft: SearchDraft | null) {
 	const { user, isRestoringSession } = useAuth();
-	const { askToSignIn } = useSignInPrompt();
-	const { filters, ready, updateFilters, showFilters } = useFilters(user?.id ?? null);
+	const { askToSignIn, searchDraft } = useSignInPrompt();
+	const { filters, ready, hasUnsavedEdit, updateFilters, showFilters } = useFilters(
+		user?.id ?? null,
+		draft
+	);
 	const { startSearch, cancel, reset, ...search } = useSearch();
-	const [query, setQuery] = useState('');
-	const [requested, setRequested] = useState<RequestedSearch | null>(null);
+	const [query, setQuery] = useState(draft?.query ?? '');
+	const [requested, setRequested] = useState<RequestedSearch | null>(
+		draft?.isRequested ? { query: draft.query } : null
+	);
 	const [isLeavingLanding, setIsLeavingLanding] = useState(false);
 	const navigate = useNavigate();
 	const { pathname } = useLocation();
 
 	const isSearching = search.status === 'connecting' || search.status === 'searching';
+
+	useEffect(() => {
+		searchDraft.current = {
+			query,
+			filters,
+			hasEditedFilters: hasUnsavedEdit.current,
+			isRequested: requested !== null,
+		};
+	}, [searchDraft, query, filters, hasUnsavedEdit, requested]);
 
 	/** Runs a search, asking the user to sign in first if they have not. */
 	const runSearch = useCallback(
@@ -121,8 +136,13 @@ type SearchContextValue = ReturnType<typeof useSearchControls>;
 const SearchContext = createContext<SearchContextValue | null>(null);
 
 /** Keeps the running search alive while the user moves between pages. */
-export function SearchProvider({ children }: { children: ReactNode }) {
-	return <SearchContext.Provider value={useSearchControls()}>{children}</SearchContext.Provider>;
+export function SearchProvider({
+	children,
+	draft,
+}: { children: ReactNode; draft: SearchDraft | null }) {
+	return (
+		<SearchContext.Provider value={useSearchControls(draft)}>{children}</SearchContext.Provider>
+	);
 }
 
 export function useSearchContext(): SearchContextValue {

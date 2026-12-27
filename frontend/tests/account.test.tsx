@@ -1,10 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { USAGE, fakeApi, installGoogle, json, renderApp } from './helpers';
+import { USAGE, fakeApi, json, leaveForGoogle, renderApp, signInWithGoogle } from './helpers';
 
 afterEach(() => {
-	Reflect.deleteProperty(window, 'google');
+	sessionStorage.clear();
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
 });
@@ -23,30 +23,71 @@ describe('signing in', () => {
 	});
 
 	it('opens the page the visitor asked for after they sign in', async () => {
-		installGoogle();
-		renderApp('/');
+		const { api } = renderApp('/');
 		await screen.findByRole('button', { name: 'Sign in' });
 		const user = userEvent.setup();
 		await user.click(screen.getByRole('link', { name: 'History' }));
 		expect(screen.getByRole('dialog', { name: 'Sign in to see your searches' })).toBeVisible();
 		expect(window.location.pathname).toBe('/');
 
-		await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+		await signInWithGoogle(api);
 		expect(await screen.findByText('Searches you finish are kept here.')).toBeInTheDocument();
 		expect(window.location.pathname).toBe('/history');
 		expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
 	});
 
-	it('explains why Google sign-in is unavailable', async () => {
+	it('says when Google sign-in is not set up', async () => {
 		renderApp('/');
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole('button', { name: 'Sign in' }));
 		await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
 		expect(screen.getByRole('alert')).toHaveTextContent('not set up on this site');
+	});
 
-		vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client');
-		await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
-		expect(screen.getByRole('alert')).toHaveTextContent('did not load');
+	it('sends the visitor to Google and exchanges the code once', async () => {
+		const { api } = renderApp('/');
+		await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in' }));
+		const google = await leaveForGoogle();
+		expect(google.origin + google.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+		const redirectUri = `${window.location.origin}/signed-in`;
+		expect(Object.fromEntries(google.searchParams)).toEqual({
+			client_id: 'test-client',
+			redirect_uri: redirectUri,
+			response_type: 'code',
+			scope: 'openid email profile',
+			state: expect.stringMatching(/^[0-9a-f]{32}$/),
+		});
+		// Coming back with the Back button leaves the button usable.
+		expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+
+		api.mockClear();
+		await signInWithGoogle(api);
+		await waitFor(() => expect(window.location.pathname).toBe('/search'));
+		expect(window.location.search).toBe('');
+		const bodies = api.mock.calls
+			.filter(([input]) => input.toString().endsWith('/google/callback'))
+			.map(([, init]) => JSON.parse(String(init?.body)));
+		expect(bodies).toEqual([{ code: 'code', redirect_uri: redirectUri }]);
+	});
+
+	it.each([
+		['someone else’s link', { code: 'code', state: 'forged' }, 'Sign-in failed'],
+		['a Google error', { error: 'server_error' }, 'Sign-in failed'],
+		['a visitor who cancelled', { error: 'access_denied' }, null],
+	])('does not sign in after %s', async (_, answer, message) => {
+		const { api } = renderApp('/');
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+		await signInWithGoogle(api, answer);
+		expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+		if (message) expect(screen.getByRole('alert')).toHaveTextContent(message);
+		else expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		const paths = api.mock.calls.map(([input]) => new URL(input.toString()).pathname);
+		expect(paths).not.toContain('/api/auth/google/callback');
+
+		await user.click(screen.getByRole('button', { name: 'Not now' }));
+		await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
 	it.each([
@@ -55,16 +96,14 @@ describe('signing in', () => {
 	])(
 		'explains a %s from the server and lets the visitor retry',
 		async (status, detail, message) => {
-			installGoogle();
-			renderApp(
+			const { api } = renderApp(
 				'/',
 				fakeApi({
 					routes: { 'POST /api/auth/google/callback': () => json({ detail }, status) },
 				})
 			);
-			const user = userEvent.setup();
-			await user.click(await screen.findByRole('button', { name: 'Sign in' }));
-			await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+			await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in' }));
+			await signInWithGoogle(api);
 			expect(await screen.findByRole('alert')).toHaveTextContent(message);
 			expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
 		}
