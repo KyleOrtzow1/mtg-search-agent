@@ -103,7 +103,7 @@ function SignInDialog({ reason, onDismiss }: { reason: SignInReason; onDismiss: 
 					setIsSigningIn(false);
 					setError(
 						err instanceof ApiError && err.status === 403
-							? 'This Google account isn’t on the invite list yet.'
+							? err.message
 							: 'Sign-in failed. Please try again.'
 					);
 				}
@@ -140,6 +140,11 @@ function SignInDialog({ reason, onDismiss }: { reason: SignInReason; onDismiss: 
 			<button className="sign-in-dismiss" type="button" onClick={onDismiss}>
 				Not now
 			</button>
+			<p className="sign-in-privacy">
+				<a href="/privacy" rel="noreferrer" target="_blank">
+					What Spellseek keeps about you
+				</a>
+			</p>
 		</dialog>
 	);
 }

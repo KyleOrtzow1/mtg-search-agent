@@ -15,7 +15,7 @@ interface AuthContextValue {
 	logout: () => void;
 }
 
-const SIGNED_IN_KEY = 'oracle-search:signed-in';
+const SIGNED_IN_KEY = 'spellseek:signed-in';
 
 /** Whether this browser was signed in when the site was last open. */
 export function wasSignedIn(): boolean {

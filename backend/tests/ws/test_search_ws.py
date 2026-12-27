@@ -6,21 +6,34 @@ model or Scryfall calls are made. The real Postgres container is used for
 user/session persistence.
 """
 
+import asyncio
+import contextlib
 import json
+from collections.abc import AsyncGenerator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+import pytest_asyncio
 from app.auth.jwt import create_access_token, create_refresh_token, hash_token_id
 from app.auth.router import REFRESH_COOKIE_NAME
 from app.config import get_settings
+from app.dependencies import get_db
 from app.main import app
-from app.models import RefreshToken, User
+from app.models import RefreshToken, SearchSession, User
+from app.search.limits import SITE_BUSY
+from app.ws.search import ActiveSearchEntry
 from httpx_ws import WebSocketDisconnect, aconnect_ws
 from httpx_ws.transport import ASGIWebSocketTransport
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from .conftest import ws_connect
 
@@ -407,3 +420,165 @@ async def test_reconnect_rejects_start_search(
 
         complete = json.loads(await ws_a.receive_text())
         assert complete["type"] == "search_complete"
+
+
+# ---------------------------------------------------------------------------
+# Limits
+# ---------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _settings_with(**changes: Any) -> Iterator[None]:
+    changed = get_settings().model_copy(update=changes)
+    app.dependency_overrides[get_settings] = lambda: changed
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+
+@pytest_asyncio.fixture
+async def separate_sessions_token(
+    ws_setup: None, db_engine: AsyncEngine
+) -> AsyncGenerator[str, None]:
+    """A signed-in user, with a database session per socket that share a single connection."""
+    engine = create_async_engine(db_engine.url, pool_size=1, max_overflow=0, pool_timeout=2)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def _get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with sessions() as session:
+            yield session
+
+    async with sessions() as db:
+        user = User(google_sub=f"sub-{uuid4()}", email=f"{uuid4()}@example.com", name="Test")
+        db.add(user)
+        await db.flush()
+        token = await _stored_refresh_token(db, user.id)
+        await db.commit()
+
+    app.dependency_overrides[get_db] = _get_db
+    try:
+        yield token
+    finally:
+        async with sessions() as db:
+            await db.execute(delete(User).where(User.id == user.id))
+            await db.commit()
+        await engine.dispose()
+
+
+async def test_sockets_opened_early_cannot_each_start_a_search(
+    fake_orchestrator: Any, separate_sessions_token: str
+) -> None:
+    token = separate_sessions_token
+    async with ws_connect(token) as ws_a, ws_connect(token) as ws_b:
+        await asyncio.sleep(0.2)  # Let both sign in, so both are waiting to start
+        await ws_a.send_text(_START_SEARCH)
+        assert json.loads(await ws_a.receive_text())["type"] == "search_started"
+
+        await ws_b.send_text(_START_SEARCH)
+        assert json.loads(await ws_b.receive_text())["type"] == "search_in_progress"
+
+        # The second socket is let go when the search ends, rather than kept open.
+        fake_orchestrator.finish_event.set()
+        assert json.loads(await ws_a.receive_text())["type"] == "search_complete"
+        with pytest.raises(WebSocketDisconnect):
+            async with asyncio.timeout(5):
+                while True:
+                    await ws_b.receive_text()
+    assert fake_orchestrator.run_calls == 1
+
+
+async def test_browser_that_stops_reading_does_not_hold_up_its_search(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.ws.search._SEND_TIMEOUT_SECONDS", 0.05)
+    _user, token = authenticated_user
+    fake_orchestrator.finish_event.set()
+    async with ws_connect(token) as ws:
+        await ws.send_text(_START_SEARCH)  # and never read a reply
+        async with asyncio.timeout(5):
+            while not fake_orchestrator.run_calls or app.state.active_searches:
+                await asyncio.sleep(0.01)
+
+
+async def test_search_that_takes_too_long_is_stopped(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+) -> None:
+    _user, token = authenticated_user
+    with _settings_with(search_max_seconds=0.05):
+        async with ws_connect(token) as ws:
+            await ws.send_text(_START_SEARCH)
+            assert json.loads(await ws.receive_text())["type"] == "search_started"
+            reply = await asyncio.wait_for(ws.receive_text(), 5)
+            assert json.loads(reply)["type"] == "cancelled"
+
+
+async def test_site_wide_limit_on_running_searches(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+) -> None:
+    _user, token = authenticated_user
+    app.state.active_searches = {uuid4(): ActiveSearchEntry(query="someone else's")}
+    with _settings_with(max_running_searches=1):
+        async with ws_connect(token) as ws:
+            await ws.send_text(_START_SEARCH)
+            assert json.loads(await ws.receive_text())["message"] == SITE_BUSY
+    assert fake_orchestrator.run_calls == 0
+
+
+async def test_user_over_their_limit_is_refused_and_can_try_again_later(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    fake_orchestrator: Any,
+    db_session: AsyncSession,
+) -> None:
+    user, token = authenticated_user
+    db_session.add(SearchSession(user_id=user.id, query_text="q", filters={}, status="completed"))
+    await db_session.flush()
+
+    with _settings_with(searches_per_user_per_day=1):
+        async with ws_connect(token) as ws:
+            await ws.send_text(_START_SEARCH)
+            error = json.loads(await ws.receive_text())
+            assert error["type"] == "error"
+            assert "searches" in error["message"]
+    assert fake_orchestrator.run_calls == 0
+    assert app.state.active_searches == {}
+
+
+async def test_banned_user_closes_4401(
+    ws_setup: None,
+    authenticated_user: tuple[Any, str],
+    db_session: AsyncSession,
+) -> None:
+    user, token = authenticated_user
+    user.banned_at = datetime.now(UTC)
+    await db_session.flush()
+    await _assert_ws_closes_4401(headers={**_ORIGIN_HEADERS, **_cookie_headers(token)})
+
+
+async def test_silent_socket_is_closed(ws_setup: None, authenticated_user: tuple[Any, str]) -> None:
+    _user, token = authenticated_user
+    with _settings_with(ws_start_timeout_seconds=0.05):
+        async with ws_connect(token) as ws:
+            with pytest.raises(WebSocketDisconnect) as closed:
+                await asyncio.wait_for(ws.receive_text(), 5)
+    assert closed.value.code == 4408
+
+
+async def test_waiting_sockets_hold_no_database_connection(
+    fake_orchestrator: Any, separate_sessions_token: str
+) -> None:
+    """With a single database connection, one socket's search must work while others wait."""
+    token = separate_sessions_token
+    fake_orchestrator.finish_event.set()
+    async with ws_connect(token), ws_connect(token), ws_connect(token) as ws:
+        await ws.send_text(_START_SEARCH)
+        reply = json.loads(await asyncio.wait_for(ws.receive_text(), 10))
+        assert reply["type"] == "search_started"

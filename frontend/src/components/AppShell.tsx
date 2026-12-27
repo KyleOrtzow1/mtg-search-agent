@@ -88,7 +88,7 @@ export default function AppShell() {
 		<div className="app">
 			<header className={cx('site-header', isLanding && 'is-landing')}>
 				<Link className="site-name" to="/search" onClick={openSearch}>
-					Oracle Search
+					Spellseek
 				</Link>
 				{!isLanding && <HeaderSearch />}
 				<nav aria-label="Main">

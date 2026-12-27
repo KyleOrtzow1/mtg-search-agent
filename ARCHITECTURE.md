@@ -1,4 +1,4 @@
-# MTG Search Agent v2 — Architecture Document
+# Spellseek — Architecture Document
 
 ## Overview
 
@@ -50,7 +50,9 @@ mtg-search-agent/
 │   │   ├── config.py               # All configuration / tunables
 │   │   ├── dependencies.py         # FastAPI dependency injection
 │   │   │
+│   │   ├── admin.py                # Owner's commands: usage, ban, unban
 │   │   ├── auth/
+│   │   │   ├── access.py           # Who may use the site
 │   │   │   ├── router.py           # Google OAuth endpoints
 │   │   │   ├── google.py           # Google OAuth client logic
 │   │   │   └── jwt.py              # JWT session token utilities
@@ -77,6 +79,7 @@ mtg-search-agent/
 │   │   │
 │   │   ├── search/                 # Core search logic
 │   │   │   ├── orchestrator.py     # Runs one search and saves it
+│   │   │   ├── limits.py           # Caps on what searches may cost
 │   │   │   ├── card_search.py      # The search loop
 │   │   │   ├── writer.py           # Writing model: where to look, and reasons
 │   │   │   ├── scorer.py           # Decision model: fit, quality, final order
@@ -269,7 +272,7 @@ Search requests are validated before any model call:
 2. User authenticates with Google, frontend receives auth code
 3. Frontend sends auth code to `POST /api/auth/google/callback`
 4. Backend exchanges code with Google for user info (ID, email, name, avatar)
-5. Backend creates or finds user in `users` table
+5. Backend creates or finds user in `users` table, unless they are blocked (`banned_at`) or signup is invite-only and they aren't invited. Every later request checks this again
 6. Backend issues a short-lived access token and an HTTP-only refresh cookie
 7. Frontend keeps the access token in memory for REST bearer-token requests
 8. WebSocket search authenticates with the HTTP-only refresh cookie, not a URL token
@@ -300,6 +303,12 @@ Search requests are validated before any model call:
 | avatar_url | VARCHAR | Profile picture URL |
 | created_at | TIMESTAMP | |
 | updated_at | TIMESTAMP | |
+
+### deleted_account_searches
+
+Cost and time of searches from the last 24 hours by accounts that have since been deleted, under
+a keyed hash of the Google account ID. The spending limits count these too, so deleting an account
+doesn't reset them. Older rows are removed whenever someone searches or deletes an account.
 
 ### user_preferences
 
@@ -398,6 +407,9 @@ ws://host/ws/search
 
 ## Docker Setup
 
+`docker-compose.prod.yml` runs the public site on one machine; see "Hosting it yourself" in
+README.md. The file below is for development.
+
 ### docker-compose.yml
 
 Three services:
@@ -472,7 +484,8 @@ DECISION_API_KEY=<your_key>
 GOOGLE_CLIENT_ID=<from_google_console>
 GOOGLE_CLIENT_SECRET=<from_google_console>
 
-# Closed beta
+# Who may sign in: everyone, or only these
+OPEN_SIGNUP=false
 BETA_WHITELIST_EMAILS=<comma_separated_emails>
 
 # JWT
@@ -492,6 +505,7 @@ AUTH_COOKIE_SECURE=true
 | POST | `/api/auth/refresh` | Refresh access token |
 | POST | `/api/auth/logout` | Delete refresh cookie |
 | GET | `/api/auth/me` | Get current user info |
+| DELETE | `/api/auth/me` | Delete the account and everything saved under it. 409 while a search is running |
 
 ### Search
 

@@ -1,0 +1,130 @@
+# The public site on one machine. One address serves everything: nginx hands out the website and
+# passes /api and /ws on to the backend. See "Hosting it yourself" in README.md.
+#
+#   just prod-up            build and start
+#   just prod-up-tunnel     the same, plus a Cloudflare Tunnel so no router port is opened
+
+name: mtg-search-prod
+
+x-service: &service
+  restart: unless-stopped
+  # The machine's own DNS server is usually on the home network, which the firewall blocks.
+  dns: [1.1.1.1, 1.0.0.1]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  db:
+    <<: *service
+    image: postgres:16
+    environment:
+      POSTGRES_DB: mtg_search
+      POSTGRES_USER: ${DB_USER:?}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [database]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d mtg_search"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    <<: *service
+    build:
+      context: ./backend
+      target: prod
+    environment:
+      APP_ENV: production
+      AUTH_COOKIE_SECURE: "true"
+      CORS_ALLOW_ORIGINS: https://${SITE_DOMAIN:?}
+      DATABASE_URL: postgresql+asyncpg://${DB_USER:?}:${DB_PASSWORD:?}@db:5432/mtg_search
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      DECISION_API_KEY: ${DECISION_API_KEY:?}
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+      BETA_WHITELIST_EMAILS: ${BETA_WHITELIST_EMAILS:-}
+      # Sized for an OpenRouter key capped at $5 a month: about 8 searches a day, shared by all.
+      SEARCHES_PER_USER_PER_DAY: ${SEARCHES_PER_USER_PER_DAY:-3}
+      SITE_DAILY_BUDGET_USD: ${SITE_DAILY_BUDGET_USD:-0.20}
+      MAX_RUNNING_SEARCHES: ${MAX_RUNNING_SEARCHES:-3}
+      CARD_DATA_DIR: /var/lib/mtg-cards
+    volumes:
+      - carddata:/var/lib/mtg-cards
+    networks: [database, web]
+    depends_on:
+      db: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 2g
+    pids_limit: 256
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/healthz", timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  web:
+    <<: *service
+    build:
+      context: ./frontend
+      target: prod
+      args:
+        VITE_API_URL: https://${SITE_DOMAIN:?}
+        VITE_WS_URL: wss://${SITE_DOMAIN:?}
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?}
+        VITE_CONTACT_EMAIL: ${CONTACT_EMAIL:?}
+    volumes:
+      - ./frontend/nginx-limits.conf:/etc/nginx/conf.d/limits.conf:ro
+      - ./frontend/nginx-backend.conf:/etc/nginx/site.d/backend.conf:ro
+    # Only this machine can reach the port. The tunnel uses the network below instead.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    networks: [web]
+    depends_on:
+      backend: { condition: service_healthy }
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # In Cloudflare, point the tunnel's public hostname at http://web:80
+  tunnel:
+    <<: *service
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    networks: [web]
+    depends_on:
+      web: { condition: service_healthy }
+    cap_drop: [ALL]
+    mem_limit: 128m
+
+networks:
+  # deploy/firewall.nft finds these networks by their bridge names.
+  database:
+    internal: true # No way in or out except through the backend
+    driver_opts: { com.docker.network.bridge.name: mtg-db }
+  web:
+    driver_opts: { com.docker.network.bridge.name: mtg-web }
+
+volumes:
+  pgdata:
+  carddata:

@@ -1,7 +1,7 @@
 [project]
 name = "mtg-search-agent-backend"
 version = "0.1.0"
-description = "MTG Search Agent backend"
+description = "Spellseek backend"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",

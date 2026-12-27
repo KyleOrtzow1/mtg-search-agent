@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             await dispose_engine()
 
 
-app = FastAPI(title="MTG Search Agent", lifespan=lifespan)
+app = FastAPI(title="Spellseek", lifespan=lifespan)
 
 _settings = get_settings()
 app.add_middleware(

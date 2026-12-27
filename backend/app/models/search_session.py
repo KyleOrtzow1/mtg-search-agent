@@ -30,6 +30,7 @@ class SearchSession(Base):
             name="ck_search_sessions_status",
         ),
         Index("ix_search_sessions_user_id", "user_id"),
+        Index("ix_search_sessions_created_at", "created_at"),
         ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
     )
 

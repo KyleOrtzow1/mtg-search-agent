@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { apiClient } from '../api/client';
+import { Link, useNavigate } from 'react-router-dom';
+import { ApiError, apiClient } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useSearchContext } from '../search/SearchProvider';
 import type { UsageSummary } from '../types/generated';
@@ -11,6 +11,72 @@ const USAGE_WINDOWS: Array<{ key: keyof UsageSummary; label: string }> = [
 	{ key: 'last_30_days', label: 'Last 30 days' },
 	{ key: 'all_time', label: 'All time' },
 ];
+
+function DeleteAccount({ onDeleted }: { onDeleted: () => void }) {
+	const [step, setStep] = useState<'idle' | 'confirming' | 'deleting'>('idle');
+	const [error, setError] = useState<string | null>(null);
+
+	async function deleteAccount() {
+		setStep('deleting');
+		setError(null);
+		try {
+			await apiClient.delete('/api/auth/me');
+		} catch (err) {
+			setError(
+				err instanceof ApiError && err.status === 409
+					? err.message
+					: 'Your account was not deleted. Please try again.'
+			);
+			setStep('confirming');
+			return;
+		}
+		onDeleted();
+	}
+
+	return (
+		<section>
+			<h2>Delete account</h2>
+			<p className="muted">
+				This removes your details, searches and filters for good.{' '}
+				<Link className="link" to="/privacy">
+					What Spellseek keeps about you
+				</Link>
+			</p>
+			{error && <p role="alert">{error}</p>}
+			<div className="delete-account">
+				{step === 'idle' ? (
+					<button className="button-outline" type="button" onClick={() => setStep('confirming')}>
+						Delete account
+					</button>
+				) : (
+					<>
+						<button
+							className="button button-danger"
+							disabled={step === 'deleting'}
+							type="button"
+							onClick={deleteAccount}
+						>
+							{step === 'deleting' ? 'Deleting' : 'Yes, delete everything'}
+						</button>
+						<button
+							// biome-ignore lint/a11y/noAutofocus: the button that had focus is gone, and this is the safe choice
+							autoFocus
+							className="button-outline"
+							disabled={step === 'deleting'}
+							type="button"
+							onClick={() => {
+								setStep('idle');
+								setError(null);
+							}}
+						>
+							Keep my account
+						</button>
+					</>
+				)}
+			</div>
+		</section>
+	);
+}
 
 export default function SettingsPage() {
 	const { user, logout } = useAuth();
@@ -87,6 +153,7 @@ export default function SettingsPage() {
 					</>
 				)}
 			</section>
+			<DeleteAccount onDeleted={signOut} />
 		</main>
 	);
 }

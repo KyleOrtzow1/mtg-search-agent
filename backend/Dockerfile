@@ -26,6 +26,11 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY . .
 RUN chmod +x /app/entrypoint.sh
+# Run without root. A new volume mounted on either card folder takes over its owner.
+RUN useradd --system --uid 10001 --no-create-home app \
+    && mkdir -p /var/lib/mtg-cards data/cards \
+    && chown app /var/lib/mtg-cards data data/cards
+USER app
 ENTRYPOINT ["/app/entrypoint.sh"]
 # Search cancellation/reconnect state is process-local until distributed coordination exists.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--ws-max-size", "65536"]

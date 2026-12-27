@@ -297,6 +297,19 @@
 		color: #dfe2e3;
 	}
 
+	.landing-footer {
+		max-width: 520px;
+		margin-top: 32px;
+		color: var(--ink-soft);
+		font-size: 13.5px;
+	}
+
+	.landing-footer a {
+		display: inline-block;
+		padding: 8px 0;
+		text-decoration: underline;
+	}
+
 	.quick-list {
 		max-width: 520px;
 		margin-top: 40px;
@@ -1719,6 +1732,48 @@
 		font-weight: 500;
 	}
 
+	.delete-account {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		margin-top: 14px;
+	}
+
+	.button-danger {
+		border-color: #f0a08c;
+		background: #f0a08c;
+	}
+
+	/* Pages of text */
+
+	.prose {
+		font-size: 16.5px;
+		line-height: 1.6;
+	}
+
+	.prose ul {
+		padding-left: 20px;
+		list-style: disc;
+	}
+
+	.prose li {
+		margin-bottom: 8px;
+	}
+
+	.prose p + p,
+	.prose ul + p {
+		margin-top: 12px;
+	}
+
+	.prose h1 + p {
+		margin-bottom: 36px;
+	}
+
+	.prose a {
+		color: var(--accent);
+		text-decoration: underline;
+	}
+
 	/* Sign-in pop-up */
 
 	.sign-in {
@@ -1769,6 +1824,13 @@
 	.sign-in-dismiss {
 		min-height: 44px;
 		margin-top: 6px;
+		text-decoration: underline;
+	}
+
+	.sign-in .sign-in-privacy {
+		margin: 14px 0 0;
+		font-size: 14px;
+		text-align: center;
 		text-decoration: underline;
 	}
 

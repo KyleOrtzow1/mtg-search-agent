@@ -1,4 +1,4 @@
-# MTG Search Agent — task runner
+# Spellseek — task runner
 # https://just.systems
 
 # Windows shell for recipes that don't invoke scripts/*.sh (lint, format, typecheck, test, migrate, gen-types).
@@ -55,6 +55,26 @@ ps:
 # Render the resolved Docker Compose configuration
 config:
     bash scripts/compose.sh config
+
+# Build and start the public site (docker-compose.prod.yml)
+prod-up:
+    bash scripts/compose.sh -f docker-compose.prod.yml up -d --build --wait
+
+# The same, plus a Cloudflare Tunnel. Needs TUNNEL_TOKEN.
+prod-up-tunnel:
+    bash scripts/compose.sh -f docker-compose.prod.yml --profile tunnel up -d --build --wait
+
+# Stop the public site. Its data is kept.
+prod-down:
+    bash scripts/compose.sh -f docker-compose.prod.yml --profile tunnel down
+
+# Tail the public site's logs
+prod-logs:
+    bash scripts/compose.sh -f docker-compose.prod.yml logs -f
+
+# Usage: just prod-admin usage | just prod-admin ban someone@example.com | ... unban ...
+prod-admin *args:
+    bash scripts/compose.sh -f docker-compose.prod.yml exec backend python -m app.admin {{args}}
 
 # Run all linters (non-mutating)
 lint:

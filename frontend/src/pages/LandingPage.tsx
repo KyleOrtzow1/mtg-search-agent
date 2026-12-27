@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import ExampleSearches from '../components/ExampleSearches';
 import FilterBar from '../components/FilterBar';
 import TextCard from '../components/TextCard';
@@ -88,6 +89,13 @@ export default function LandingPage() {
 				<FilterBar />
 				<p className="landing-count">{countLine}</p>
 				<ExampleSearches />
+				<footer className="landing-footer">
+					<p>
+						Spellseek is unofficial fan content. It isn’t made, approved or endorsed by Wizards of
+						the Coast, which owns Magic: The Gathering. Card data and pictures come from Scryfall.
+					</p>
+					<Link to="/privacy">Privacy</Link>
+				</footer>
 			</div>
 		</main>
 	);

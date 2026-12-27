@@ -1,4 +1,4 @@
-# MTG Search Agent
+# Spellseek
 
 A web application that finds the best Magic: The Gathering cards for a request written in
 plain English. It ranks every card in its own copy of the game's cards, has a decision model
@@ -56,9 +56,70 @@ Backend: http://localhost:8000 | Frontend: http://localhost:3000
 - [ ] `AUTH_COOKIE_SECURE=true` — required for HTTPS deployments; `APP_ENV=production` rejects `false` at startup. Cookies are `Secure` and `SameSite=Lax`.
 - [ ] `CORS_ALLOW_ORIGINS` lists every public origin that will hit the API as a comma-separated string (REST and WebSocket handshakes share the same allowlist). Production rejects localhost origins.
 - [ ] `JWT_SECRET` is a random value of at least 32 characters; the backend rejects the committed sentinel value and any value shorter than 32 characters at startup.
-- [ ] `BETA_WHITELIST_EMAILS` is set to a comma-separated list of allowed email addresses, or left empty to block all logins.
+- [ ] `OPEN_SIGNUP=true` lets in anyone with a Google account. Otherwise `BETA_WHITELIST_EMAILS` is a comma-separated list of who may use the site, and an empty list blocks everyone. Removing someone also ends their session.
+- [ ] The OpenRouter key is used only for this site and has a credit limit set at OpenRouter. The app's own [spending limits](#spending-limits-and-blocking-people) go by what each search reports it cost, so they are not a guarantee.
 - [ ] Database migrations run automatically via `alembic upgrade head` in `entrypoint.sh` before the server starts.
 - [ ] The frontend production image (`target: prod`) is a static Nginx build; `VITE_*` variables are **build-time** values baked into `dist/` — they cannot be changed at runtime without rebuilding the image.
+
+### Hosting it yourself
+
+`docker-compose.prod.yml` runs the whole site on one machine at one address. nginx serves the
+website and passes `/api` and `/ws` to the backend, and limits requests per visitor. The
+backend runs without root on a read-only disk, and the database can't be reached from outside.
+
+1. Put these in the env file described in [Quick Start](#quick-start): `DB_USER`,
+   `DB_PASSWORD`, `JWT_SECRET`, `DECISION_API_KEY`, `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`, `SITE_DOMAIN` (such as `cards.example.com`), `CONTACT_EMAIL` (shown
+   on the privacy page) and `OPEN_SIGNUP` or `BETA_WHITELIST_EMAILS`. Use new secrets, not the ones from development, and a separate
+   OpenRouter key so testing doesn't use up the site's credit. Run `chmod 600` on the file.
+2. In the Google console, add `https://<SITE_DOMAIN>` to the OAuth client's allowed origins.
+3. Create a Cloudflare Tunnel whose public hostname points at `http://web:80`, and set
+   `TUNNEL_TOKEN` to its token. The tunnel connects outward, so no router port is opened.
+4. Run `just prod-up-tunnel`. The images are built on the machine itself, so this also works
+   on a Raspberry Pi.
+
+To use a different HTTPS proxy, run `just prod-up` and point it at `127.0.0.1:8080`
+(`WEB_PORT`). It must send the visitor's address in a `CF-Connecting-IP` header, replacing any
+the visitor sent, or everyone shares one visitor's request limits.
+
+Compose can't stop the containers from reaching the machine itself or the rest of your home
+network. On Linux with nftables, install the firewall rules that do:
+
+```bash
+sudo install -m 644 deploy/firewall.nft /etc/mtg-firewall.nft
+sudo install -m 644 deploy/mtg-firewall.service /etc/systemd/system/
+sudo systemctl enable --now mtg-firewall
+```
+
+### Spending limits and blocking people
+
+Every search is paid for with your OpenRouter key. A typical one costs about $0.02. A new
+search is refused when:
+
+- that person has made `SEARCHES_PER_USER_PER_DAY` searches in the last 24 hours. Stopped and
+  failed ones count, unless they failed before spending anything
+- the whole site has spent `SITE_DAILY_BUDGET_USD` in the last 24 hours
+- `MAX_RUNNING_SEARCHES` searches are running, or that person already has one running
+
+The public site (`docker-compose.prod.yml`) starts with 3 searches a person and $0.20 a day,
+which is about 8 searches in all. That spreads out an OpenRouter key capped at $5 a month. Raise
+them in the env file if you raise the cap.
+
+To see who is searching, and block or unblock someone:
+
+```bash
+just prod-admin usage
+just prod-admin ban someone@example.com
+just prod-admin unban someone@example.com
+```
+
+Blocking takes effect from their next request; a search already running finishes. They could still come back with another Google account,
+which is what the site-wide budget is for.
+
+People can delete their own account in Settings, which removes everything saved under it. What
+their searches cost in the last 24 hours still counts towards both limits, so deleting an account
+doesn't reset them. A blocked account can't delete itself. `frontend/src/pages/PrivacyPage.tsx`
+tells visitors all this: keep it true when you change what is stored or who it is sent to.
 
 ### Card data
 
@@ -88,7 +149,11 @@ coordination first. Do not raise the worker count until that work is done.
 | `JWT_SECRET` | yes | — | Min 32-char random string; must not be the sentinel default |
 | `AUTH_COOKIE_SECURE` | no | `true` | Must be `true` when `APP_ENV=production`; set `false` only for local HTTP dev |
 | `CORS_ALLOW_ORIGINS` | no | `http://localhost:3000` | Comma-separated list of allowed origins; production rejects localhost entries |
+| `OPEN_SIGNUP` | no | `false` | `true` lets in anyone with a Google account and ignores the list below |
 | `BETA_WHITELIST_EMAILS` | no | `""` (blocks all) | Comma-separated allowed email addresses |
+| `SEARCHES_PER_USER_PER_DAY` | no | `20`, public site `3` | Searches one person can make in 24 hours |
+| `SITE_DAILY_BUDGET_USD` | no | `5`, public site `0.20` | What the whole site may spend on searches in 24 hours |
+| `MAX_RUNNING_SEARCHES` | no | `3` | Searches that can run at once, across everyone |
 | `BACKEND_PORT` | no | `8000` | Host-side port for the backend container |
 | `FRONTEND_PORT` | no | `3000` | Host-side port for the frontend container |
 
@@ -102,6 +167,8 @@ Backend tuning variables (all optional, defaults shown in `backend/app/config.py
 | `WRITER_ROUTING` | `fastest` | Quickest host under `WRITER_MAX_INPUT_PRICE` and `WRITER_MAX_OUTPUT_PRICE`. `balanced` leaves the choice to OpenRouter |
 | `EMBEDDING_MODEL` | `openai/text-embedding-3-small` | Matches cards by meaning |
 | `CARD_SEARCH_MAX_ROUNDS` | `10` | Most rounds one search can take |
+| `SEARCH_COST_RESERVE_USD` | `0.05` | What a running search is assumed to cost until it finishes |
+| `SEARCH_MAX_SECONDS` | `300` | Stop a search that takes this long |
 | `CARD_DATA_DIR` | `data/cards` | Where the card copy is kept. Compose uses a named volume |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
 | `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
@@ -203,6 +270,11 @@ Restore the previous image tag and restart the service after downgrading the sch
 | `just check` | lint + typecheck + test (mirrors CI) |
 | `just migrate` | Apply pending DB migrations |
 | `just migration "message"` | Generate a new autogenerated migration |
+| `just prod-up` | Build and start the public site ([Hosting it yourself](#hosting-it-yourself)) |
+| `just prod-up-tunnel` | The same, plus a Cloudflare Tunnel |
+| `just prod-down` | Stop the public site |
+| `just prod-logs` | Tail the public site's logs |
+| `just prod-admin ...` | `usage`, `ban <email>` or `unban <email>` |
 | `just worktree-init` | Prepare a linked worktree environment without blocking the terminal |
 | `just worktree-start` | Prepare a linked worktree, then run the full dev stack |
 | `just worktree-clean` | Clean up linked-worktree resources |
