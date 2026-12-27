@@ -17,10 +17,9 @@ class Settings(BaseSettings):
         return self.app_env == "production"
 
     # Database
-    # Pool sizing is tuned for a single-replica Azure Container Apps deployment
-    # backed by an Azure Database for PostgreSQL Burstable B1ms / B2s tier
-    # (~50–100 max_connections). With workers=1 this leaves headroom for
-    # Alembic, observability, and other connections.
+    # Sized for one backend container and a small Postgres server (~50–100
+    # max_connections). With workers=1 this leaves headroom for Alembic,
+    # observability, and other connections.
     database_url: str = "postgresql+asyncpg://mtg_search:changeme@localhost:5432/mtg_search"
     db_pool_size: int = 10
     db_max_overflow: int = 5
